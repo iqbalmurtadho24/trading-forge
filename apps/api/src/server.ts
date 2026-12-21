@@ -13,6 +13,7 @@ import {
   formatOrderNotification,
   migrateLegacyNotificationRules,
 } from './engine/notifications.js';
+import { autoUpdateInternalChartsFromInternet } from './engine/chartAutoSync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -124,8 +125,14 @@ export async function buildServer(opts: ServerOptions = {}): Promise<FastifyInst
       db.prepare('DELETE FROM heartbeats WHERE created_at < ?').run(now - 86400);
     });
 
+    // 2. Auto-Update Database Chart Internal setiap jam (menit :02) agar candle H1 terus bertambah otomatis meski tanpa broker aktif
+    const hourlyChartSyncTask = cron.schedule('2 * * * *', () => {
+      void autoUpdateInternalChartsFromInternet(db).catch(() => {});
+    });
+
     app.addHook('onClose', async () => {
       task.stop();
+      hourlyChartSyncTask.stop();
     });
   }
 

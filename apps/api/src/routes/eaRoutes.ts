@@ -8,6 +8,11 @@ import { getSetting, hashApiKey, type SqliteDB } from '../db/index.js';
 import { PATEN_RULES, type NotificationEventType } from '../config/patenRules.js';
 import { calculateMarginUsedLot, classifyBrokerPositions } from '../engine/snrEngine.js';
 import { dispatchAccountNotification, formatOrderNotification } from '../engine/notifications.js';
+import {
+  appendBatchCandlesToInternalChart,
+  appendLiveCandleToInternalChart,
+  updateInternalChartWithBid,
+} from '../engine/chartAutoSync.js';
 
 interface AccountRow {
   id: string;
@@ -135,7 +140,7 @@ export async function handleEaHeartbeat(db: SqliteDB, body: Record<string, any>,
     now
   );
 
-  // REALTIME LIVE CANDLE UPDATE: Sinkronkan pergerakan harga bid/ask / liveBar H1 dari MT4/MT5 langsung ke broker_charts!
+  // REALTIME LIVE CANDLE UPDATE: Sinkronkan pergerakan harga bid/ask / liveBar H1 dari MT4/MT5 ke broker_charts & internal_charts!
   const liveBar = body.liveBar && typeof body.liveBar === 'object' ? body.liveBar : null;
   const tf = String(body.timeframe || '1h');
   if (liveBar && Number(liveBar.time) > 0 && Number(liveBar.close) > 0) {
@@ -152,6 +157,20 @@ export async function handleEaHeartbeat(db: SqliteDB, body: Record<string, any>,
       Number(liveBar.low),
       Number(liveBar.close),
       Number(liveBar.volume || 0)
+    );
+    appendLiveCandleToInternalChart(
+      db,
+      chartSymbol,
+      tf,
+      {
+        time: Number(liveBar.time),
+        open: Number(liveBar.open),
+        high: Number(liveBar.high),
+        low: Number(liveBar.low),
+        close: Number(liveBar.close),
+        volume: Number(liveBar.volume || 0),
+      },
+      `Live Auto-Update (${broker})`
     );
   } else if (bid > 0) {
     const lastBar = db
@@ -171,6 +190,7 @@ export async function handleEaHeartbeat(db: SqliteDB, body: Record<string, any>,
           `UPDATE broker_charts SET high = ?, low = ?, close = ? WHERE account_id = ? AND timeframe = ? AND time = ?`
         ).run(nextHigh, nextLow, bid, acc.id, tf, lastBar.time);
       }
+      updateInternalChartWithBid(db, chartSymbol, tf, bid, barTime || undefined);
     }
   }
 
@@ -297,6 +317,22 @@ export function handleEaSyncCandles(db: SqliteDB, body: Record<string, any>) {
   }
   db.exec('COMMIT');
 
+  // Auto-append candle H1 terbaru dari broker ke Database Chart Internal (hanya bar >= bar terakhir internal)
+  appendBatchCandlesToInternalChart(
+    db,
+    symbol,
+    timeframe,
+    candles.map((c: any) => ({
+      time: Number(c.time),
+      open: Number(c.open || 0),
+      high: Number(c.high || 0),
+      low: Number(c.low || 0),
+      close: Number(c.close || 0),
+      volume: Number(c.volume || 0),
+    })),
+    `Live Auto-Sync (${acc.broker || 'Broker'})`
+  );
+
   const now = Math.floor(Date.now() / 1000);
   const lastC = candles.length > 0 ? candles[candles.length - 1] : null;
   const bid = Number(body.bid ?? lastC?.close ?? acc.bid ?? 0);
@@ -383,7 +419,7 @@ export async function handleEaReportExecution(db: SqliteDB, body: Record<string,
   const apiKey = String(body.apiKey || body.api_key || '').trim();
   const acc = resolveAccountByApiKey(db, apiKey);
   if (!acc) {
-    return { statusCode: 401, payload: { success: false, error: 'Invalid API Key' } };
+    return { statusCode: 401, payload: { success: false, error: 'Invalid or inactive API Key' } };
   }
 
   const now = Math.floor(Date.now() / 1000);

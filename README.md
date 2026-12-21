@@ -29,8 +29,12 @@ Kebanyakan bot/dashboard trading gagal di akun real karena **backtest penuh look
   - **Strict Fixed TP/SL (Tanpa Intervensi):** begitu order terjemput (`RUNNING`), **tidak ada Breakeven, trailing stop, atau geser TP/SL** — posisi berjalan bersih hingga menyentuh target asli.
   - **Auto-Sizing Margin Used 2% (`No Martingale`):** ukuran Lot otomatis dihitung dari **Equity & Leverage** real-time akun MT4/MT5.
 - 🎬 **Visual Backtest Interaktif `1x – 100x` (Zero Look-Ahead Bias)**:
-  - Putar ulang hingga **3.000+ candle H1** langsung di chart TradingView Lightweight Charts dengan tombol **`-` / `+`** + slider kecepatan `1x–100x`, pilih candle awal langsung dengan klik di chart, **tanpa lag & tanpa 1 bar pun terlewat**.
+  - Putar ulang hingga **130.969+ candle H1 (`2004–2026` / 22,5 tahun penuh)** langsung di chart TradingView Lightweight Charts dengan tombol **`-` / `+`** + slider kecepatan `1x–100x`, pilih candle awal langsung dengan klik di chart, **engine O(1) super ringan (~1,7 detik untuk 22,5 tahun) tanpa lag & tanpa 1 bar pun terlewat**.
   - **Anti-Duplikat Cerdas vs Jurnal:** transaksi yang sudah tersimpan di Jurnal otomatis ditandai `✓ DI JURNAL`, dan tombol **Simpan** otomatis nonaktif jika tidak ada data baru.
+- 🗂️ **Dual Chart Architecture — Chart Broker vs Database Chart Internal (Auto-Update Otomatis)**:
+  - **Chart Broker (`broker_charts`):** terisolasi penuh per akun MT4/MT5, mengikuti feed harga, spread, dan candle H1 asli masing-masing broker secara real-time. Jika akun MT4/MT5 dihapus, seluruh data `broker_charts` milik akun tersebut **otomatis terhapus bersih** (dan kembali terisi otomatis bila akun broker dikoneksikan ulang).
+  - **Database Chart Internal (`internal_charts` — tab `DB Internal Chart`):** penyimpanan data historis multi-pair mandiri (termasuk **130.969 bar H1 XAUUSD 2004–2026** + dukungan sync **`dukascopy-node`** / Yahoo Finance / upload CSV-JSON). Data ini **tetap aman** walau seluruh akun MT4/MT5 dihapus, sehingga Anda tetap bisa melakukan **Visual Backtest 22,5 tahun & simulasi Open Posisi** meski belum ada broker terkoneksi.
+  - **Auto-Append / Bertambah Sendiri di Kedua Chart:** baik **Chart Broker** maupun **Database Chart Internal** otomatis bertambah & memperbarui bar H1 terbaru secara kontinu — dari live tick/bar EA MT4/MT5 secara real-time maupun melalui **Worker Cron otomatis tiap jam** (Dukascopy / Yahoo Finance) untuk Database Chart Internal bahkan saat broker sedang offline.
 - 🛟 **Smart Recovery Auto-Transition**:
   - Memisahkan otomatis posisi **PENOLONG TF** vs posisi **LUAR TF (manual/EA lain)**, menyedot posisi floating ke chart, lalu otomatis kembali ke **MODE NORMAL** begitu seluruh posisi luar tertutup (`0` tersisa).
 - 🖥️ **Multi-Akun MT4 & MT5 + Global Kill-Switch**:
@@ -73,17 +77,33 @@ Akun   : MT5 #5060669256
 
 ---
 
+## 🗂️ Sistem Dual Chart: Chart Broker vs Database Chart Internal
+
+TradingForge v4 memisahkan penyimpanan data grafik menjadi **2 lapisan independen** yang keduanya **otomatis bertambah dan diperbarui sendiri**:
+
+| Aspek | 📈 Chart Broker (`broker_charts`) | 🗄️ Database Chart Internal (`internal_charts`) |
+| :--- | :--- | :--- |
+| **Lokasi di UI** | Tab akun masing-masing (`MT4` / `MT5`) | Tab **`DB Internal Chart`** & menu **Database Chart** |
+| **Sumber Data** | Feed candle H1 & tick live asli dari EA MT4/MT5 atau Bridge | Dataset historis internet (**Dukascopy `dukascopy-node`**, Yahoo Finance, & upload CSV/JSON/JSONL) + mirror bar live terbaru |
+| **Rentang Default** | Seluruh candle H1 yang disinkronkan dari broker | **Semua `130.969+` Bar H1 XAUUSD (`11 Jun 2004 → sekarang`)** + bisa pilih rentang cepat (`35K` / `15K` / `5K`) |
+| **Auto-Update / Bertambah Sendiri** | **Real-time setiap detik & setiap tutup candle H1** otomatis dari heartbeat/sync EA MT4/MT5 | **Otomatis bertambah sendiri** lewat 2 jalur: (1) auto-append bar H1 terbaru dari live feed broker aktif, dan (2) **Cron otomatis setiap jam (`:02`)** dari Dukascopy/Yahoo Finance meski tidak ada broker terkoneksi |
+| **Jika Akun MT4/MT5 Dihapus** | **Dibersihkan 100% total** untuk akun yang dihapus (akan terisi baru lagi saat koneksi ulang) | **Tetap aman & utuh** — tidak terpengaruh penghapusan akun broker |
+| **Kegunaan Utama** | Eksekusi live akun real/demo, Smart Recovery, & akurasi spread broker | Visual Backtest jangka panjang (22+ tahun), riset multi-pair, & simulasi Open Posisi tanpa perlu akun MT4/MT5 |
+
+---
+
 ## 🏗️ Arsitektur Sistem (100% Standalone)
 
 ```mermaid
 flowchart LR
     MT4["MetaTrader 4 (.mq4)"] <-->|"HTTP /api.php (Flat JSON)"| API
     MT5["MetaTrader 5 (.mq5 / Bridge H1)"] <-->|"HTTP /api.php & /api/v1/ea/*"| API
+    NET["Internet Feed\n(Dukascopy / Yahoo H1)"] -->|"Auto-Sync Tiap Jam"| CRON
     subgraph Core["TradingForge v4 Standalone (Port 8000 — Tanpa Laragon)"]
         API["Node.js 24 + Fastify + TypeScript"]
-        DB[("SQLite WAL\ndata/trading-forge.sqlite")]
-        CRON["Worker 30s\n(Auto-Expire 24J & Stale Monitor)"]
-        SPA["SPA Frontend\n(Chart H1, Backtest 100x, Jurnal, Statistik)"]
+        DB[("SQLite WAL\nbroker_charts + internal_charts")]
+        CRON["Worker Cron\n(Auto-Expire 24J & Auto-Update Chart H1)"]
+        SPA["SPA Frontend\n(Chart Broker, DB Internal Chart, Backtest 100x)"]
         API <--> DB
         CRON <--> DB
         API <--> SPA

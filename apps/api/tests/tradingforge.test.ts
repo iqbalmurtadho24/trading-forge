@@ -447,7 +447,8 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     expect(dbImportRes.statusCode).toBe(201);
     expect(dbImportRes.json().totalBars).toBe(3);
 
-    // Sync broker candles onto MT4 account, then delete MT4 -> broker_charts MUST be 0, internal_charts MUST remain 3!
+    // Sync broker candles onto MT4 account -> auto-appends newer H1 bar to internal_charts too!
+    // Then delete MT4 -> broker_charts MUST be 0, while internal_charts MUST remain intact (3 historical + 1 auto-appended = 4)!
     await app.inject({
       method: 'POST',
       url: '/api/v1/ea/candles',
@@ -464,11 +465,12 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     const orphanBrokerBars = (db.prepare('SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ?').get(mt4Acc.id) as { c: number }).c;
     expect(orphanBrokerBars).toBe(0);
 
-    // Internal Database Chart workspace works seamlessly even without any broker account!
+    // Internal Database Chart workspace works seamlessly even without any broker account & preserves auto-appended bars!
     const intChart = await app.inject({ method: 'GET', url: '/api/v1/accounts/acc_internal_sim/chart?limit=100' });
     expect(intChart.statusCode).toBe(200);
     expect(intChart.json().chartSource).toBe('DATABASE');
-    expect(intChart.json().candles).toHaveLength(3);
+    expect(intChart.json().candles).toHaveLength(4);
+    expect(intChart.json().candles[3].time).toBe(1760000000);
 
     const intOrder = await app.inject({
       method: 'POST',
