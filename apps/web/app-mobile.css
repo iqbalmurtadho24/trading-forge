@@ -1,0 +1,303 @@
+/* ==========================================================================
+   TradingForge — Adaptive Dark/Light Design Tokens & Android/iPhone WebView CSS
+   Desktop (>= 768px): Spacious Trading Terminal + Collapsible Sidebar + Sticky Topbar
+   Mobile (< 768px): Native Android/iPhone WebView feel (viewport-fit=cover,
+   5-slot Bottom Bar + Center FAB, 3-col App Drawer, 2-col KPI, M-Banking Lists,
+   Bottom-Sheet Modals, zero horizontal overflow via overflow-x: clip).
+   ========================================================================== */
+
+:root {
+  --app-safe-top: env(safe-area-inset-top, 0px);
+  --app-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Light Theme Tokens */
+  --bg: #F3F6FA;
+  --surface: #FFFFFF;
+  --surface-2: #F8FAFC;
+  --ink: #0F172A;
+  --ink-2: #475569;
+  --line: #E2E8F0;
+  --brand: #D97706;
+  --brand-soft: #FEF3C7;
+  --on-brand: #FFFFFF;
+  --accent: #059669;
+  --accent-soft: #ECFDF5;
+  --danger: #E11D48;
+  --danger-soft: #FFF1F2;
+  --shadow-card: 0 2px 12px -4px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="dark"],
+html.dark {
+  --bg: #0D1117;
+  --surface: #161B26;
+  --surface-2: #1E2433;
+  --ink: #F1F5F9;
+  --ink-2: #94A3B8;
+  --line: #2A3142;
+  --brand: #F59E0B;
+  --brand-soft: rgba(245, 158, 11, 0.14);
+  --on-brand: #0F172A;
+  --accent: #10B981;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --danger: #FB7185;
+  --danger-soft: rgba(244, 63, 94, 0.14);
+  --shadow-card: 0 8px 24px -10px rgba(0, 0, 0, 0.55);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+  max-width: 100vw;
+  width: 100%;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  overflow-x: clip;
+  max-width: 100vw;
+  width: 100%;
+  overscroll-behavior-y: contain;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.22s ease, color 0.18s ease;
+}
+
+h1, h2, h3, h4, .font-heading {
+  font-family: 'Space Grotesk', 'Inter', sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tf-surface {
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+}
+
+.tf-surface-2 {
+  background-color: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.tf-text-muted {
+  color: var(--ink-2);
+}
+
+.tf-border {
+  border-color: var(--line);
+}
+
+button, a, select, input, textarea {
+  touch-action: manipulation;
+}
+
+main, aside, .overflow-x-auto, .overflow-y-auto, [id^="modal-"] > div, #app-mobile-drawer > div {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Sticky AppBar */
+header.sticky {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Collapsible Desktop Sidebar */
+body.tf-sidebar-collapsed #tf-desktop-sidebar {
+  width: 0 !important;
+  min-width: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+  border-right-width: 0 !important;
+  overflow: hidden;
+  padding: 0 !important;
+}
+
+#tf-desktop-sidebar {
+  transition: width 0.22s var(--app-ease-out), opacity 0.2s ease;
+}
+
+.sidebar-nav-link {
+  transition: all 0.2s var(--app-ease-out);
+}
+
+.sidebar-nav-link:hover {
+  transform: translateX(3px);
+}
+
+.native-press:active {
+  transform: scale(0.98);
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(245, 158, 11, 0.65); }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Animations */
+@keyframes appTabFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes appSheetUp {
+  from { opacity: 0.45; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes appPopoverUp {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.animate-tab-in { animation: appTabFadeIn 0.22s var(--app-ease-out) both; }
+.animate-sheet-up { animation: appSheetUp 0.24s var(--app-ease-out) both; }
+.animate-popover-up { animation: appPopoverUp 0.2s var(--app-ease-out) both; }
+
+/* M-Banking Style List Cards (Mobile Table Replacement) */
+.app-mbank-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 1rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.app-mbank-item {
+  border-bottom: 1px solid var(--line);
+  transition: background-color 0.18s ease;
+}
+.app-mbank-item:last-child {
+  border-bottom: none;
+}
+
+.app-mbank-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 0.9rem;
+  cursor: pointer;
+}
+
+.app-mbank-avatar {
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.75rem;
+  flex-shrink: 0;
+}
+
+.app-mbank-expand {
+  padding: 0 0.9rem 0.9rem;
+  background: var(--surface-2);
+  border-top: 1px dashed var(--line);
+}
+
+/* Desktop Row Expand */
+tr.app-desktop-expand-row td {
+  background: var(--surface-2);
+  padding: 0.85rem 1.25rem;
+}
+
+/* 5-Slot Android Bottom Navbar & Center Elevated FAB */
+.app-android-bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  border-top-left-radius: 1.25rem;
+  border-top-right-radius: 1.25rem;
+  padding: 0.25rem 0.35rem calc(0.35rem + var(--app-safe-bottom));
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.22);
+}
+
+.app-fab-center {
+  width: 3.1rem;
+  height: 3.1rem;
+  margin-top: -1.15rem;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #F59E0B, #D97706);
+  color: #0F172A;
+  box-shadow: 0 8px 20px -4px rgba(245, 158, 11, 0.55);
+  border: 3px solid var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s var(--app-ease-out);
+}
+.app-fab-center:active {
+  transform: scale(0.94);
+}
+
+/* Mobile Responsive Overrides (< 768px) */
+@media (max-width: 767px) {
+  body.has-bottom-nav {
+    padding-bottom: calc(5.5rem + var(--app-safe-bottom));
+  }
+
+  input, select, textarea {
+    font-size: 16px !important;
+    min-height: 44px;
+  }
+
+  .app-kpi-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.6rem !important;
+  }
+
+  /* Bottom-Sheet Modals on HP */
+  [id^="modal-"] {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+  [id^="modal-"] > .tf-modal-panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-radius: 1.5rem 1.5rem 0 0 !important;
+    max-height: 90dvh !important;
+    padding-bottom: calc(1rem + var(--app-safe-bottom));
+    animation: appSheetUp 0.24s var(--app-ease-out) both;
+  }
+
+  .app-filter-card {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+  .app-filter-card .app-filter-search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

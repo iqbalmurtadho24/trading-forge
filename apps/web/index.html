@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="id" class="dark" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Chart &amp; Posisi — TradingForge v4 XAUUSD</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="alternate icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <script>
+    (function() {
+      const _warn = console.warn;
+      console.warn = function(...args) {
+        if (args[0] && typeof args[0] === 'string' && args[0].includes('cdn.tailwindcss.com')) return;
+        _warn.apply(console, args);
+      };
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: ['selector', '[data-theme="dark"]'] };</script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+  <link rel="stylesheet" href="/app-mobile.css">
+  <style>
+    .acct-pill-active {
+      background: rgba(245, 158, 11, 0.14);
+      border-color: #F59E0B !important;
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.3);
+    }
+    .switch-track {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 38px;
+      height: 20px;
+      border-radius: 999px;
+      transition: background-color 0.2s ease;
+    }
+    .switch-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: #fff;
+      transition: transform 0.2s ease;
+      transform: translateX(3px);
+    }
+    input:checked + .switch-track .switch-thumb {
+      transform: translateX(21px);
+    }
+    .tf-sidebar-collapsed #tf-desktop-sidebar {
+      display: none !important;
+    }
+    /* Circular Speed Slider (1x - 100x) */
+    .tf-speed-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.35), #f59e0b);
+      outline: none;
+      cursor: pointer;
+    }
+    .tf-speed-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #f59e0b;
+      border: 2.5px solid #fff;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+      cursor: grab;
+      transition: transform 0.12s ease;
+    }
+    .tf-speed-slider::-webkit-slider-thumb:active {
+      cursor: grabbing;
+      transform: scale(1.15);
+    }
+    .tf-speed-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #f59e0b;
+      border: 2.5px solid #fff;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+      cursor: grab;
+    }
+  </style>
+</head>
+<body class="has-bottom-nav">
+
+  <div class="min-h-screen md:h-screen md:overflow-hidden flex">
+
+    <!-- DESKTOP SIDEBAR -->
+    <aside id="tf-desktop-sidebar" class="hidden md:flex flex-col w-64 shrink-0 border-r tf-border bg-[var(--surface)] h-screen sticky top-0 z-20">
+      <div class="h-16 px-4 border-b tf-border flex items-center justify-between gap-2 shrink-0">
+        <button type="button" onclick="openPage('chart')" class="flex items-center gap-2.5 min-w-0 text-left cursor-pointer">
+          <img src="/logo.svg" alt="TradingForge" width="34" height="34" class="w-8 h-8 rounded-xl shrink-0">
+          <div class="min-w-0">
+            <div class="font-heading font-bold text-sm tracking-tight truncate">TRADING<span class="text-amber-500">FORGE</span></div>
+            <div class="text-[11px] tf-text-muted truncate">XAUUSD &bull; SNR Matrix</div>
+          </div>
+        </button>
+      </div>
+
+      <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-3" aria-label="Menu Sidebar Desktop">
+        <div>
+          <div class="px-3 pb-1.5 text-[10px] font-bold tracking-widest tf-text-muted">TERMINAL</div>
+          <div class="space-y-1">
+            <button type="button" onclick="openPage('chart')" data-nav="chart" class="side-nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
+              <i class="bi bi-graph-up-arrow text-sm"></i><span class="truncate">Chart &amp; Posisi</span>
+            </button>
+            <button type="button" onclick="openPage('journal')" data-nav="journal" class="side-nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
+              <i class="bi bi-journal-text text-sm"></i><span class="truncate">Jurnal Transaksi</span>
+              <span id="side-journal-count" class="ml-auto px-1.5 py-0.5 rounded-md text-[10px] font-mono-num font-bold bg-emerald-500/15 text-emerald-500">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="px-3 pb-1.5 text-[10px] font-bold tracking-widest tf-text-muted">ANALITIK</div>
+          <div class="space-y-1">
+            <button type="button" onclick="openPage('statistik')" data-nav="statistik" class="side-nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
+              <i class="bi bi-pie-chart-fill text-sm"></i><span class="truncate">Dashboard Statistik</span>
+            </button>
+            <button type="button" onclick="openPage('tfhub')" data-nav="tfhub" class="side-nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
+              <i class="bi bi-broadcast text-sm"></i><span class="truncate">Traders Family Hub</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="px-3 pb-1.5 text-[10px] font-bold tracking-widest tf-text-muted">PANDUAN</div>
+          <div class="space-y-1">
+            <button type="button" onclick="openPage('sop')" data-nav="sop" class="side-nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
+              <i class="bi bi-shield-check text-sm"></i><span class="truncate">Aturan Baku (SOP)</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="px-3 pb-1.5 text-[10px] font-bold tracking-widest tf-text-muted">SISTEM</div>
+          <div class="space-y-1">
+            <button type="button" onclick="openPage('koneksi')" data-nav="koneksi" class="side-nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
+              <i class="bi bi-hdd-network-fill text-sm"></i><span class="truncate">Koneksi &amp; Akun</span>
+              <span id="side-mt-badge" class="ml-auto px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-emerald-500/20 text-emerald-400">0/0</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <div class="p-3 border-t tf-border space-y-2.5 shrink-0">
+        <div class="p-2.5 rounded-xl tf-surface-2 space-y-1">
+          <div class="flex items-center justify-between text-[11px]">
+            <span id="side-acc-plat" class="font-bold text-amber-500 font-mono-num">XAUUSD • MT5</span>
+            <span id="side-acc-status" class="inline-flex items-center gap-1 font-semibold text-emerald-500"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>LIVE</span>
+          </div>
+          <div class="flex items-baseline justify-between">
+            <span id="side-acc-price" class="font-mono-num font-bold text-sm">$0.00</span>
+            <span id="side-acc-bal" class="text-[10px] font-mono-num tf-text-muted">$0.00</span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <button type="button" onclick="openAddAccountModal()" class="tf-text-muted hover:text-amber-500 font-semibold inline-flex items-center gap-1 cursor-pointer"><i class="bi bi-plus-circle"></i><span>Tambah Akun</span></button>
+          <button type="button" onclick="requestLogout()" class="text-rose-500 hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer"><i class="bi bi-box-arrow-right"></i><span>Keluar</span></button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE COLUMN -->
+    <div class="flex-1 min-w-0 flex flex-col md:h-screen md:overflow-hidden">
+
+      <!-- CLEAN STICKY HEADER -->
+      <header id="tf-main-header" class="sticky top-0 z-30 border-b tf-border bg-[var(--surface)]/95 shrink-0" style="padding-top: var(--app-safe-top);">
+        <div class="h-14 md:h-16 px-3 sm:px-5 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button type="button" onclick="toggleDesktopSidebar()" aria-label="Tutup atau buka sidebar" class="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-xl tf-surface-2 hover:border-amber-500/60 cursor-pointer shrink-0">
+              <i id="tf-sidebar-chevron" class="bi bi-chevron-left text-xs"></i>
+            </button>
+            <div class="md:hidden flex items-center gap-2 min-w-0">
+              <img src="/logo.svg" alt="TF" width="28" height="28" class="w-7 h-7 rounded-lg shrink-0">
+              <span id="hdr-mob-title" class="font-heading font-bold text-sm whitespace-nowrap truncate">Chart &amp; Posisi</span>
+            </div>
+            <div class="hidden md:block min-w-0">
+              <h1 id="hdr-title" class="font-heading font-bold text-base leading-tight whitespace-nowrap truncate">Chart &amp; Posisi</h1>
+              <p id="hdr-sub" class="text-xs tf-text-muted whitespace-nowrap truncate">Pure Broker Feed H1 • Visual Backtest CORE • Smart Recovery</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-500 text-xs font-mono-num font-bold whitespace-nowrap">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              <span id="hdr-live-price">$0.00</span>
+            </span>
+
+            <button type="button" onclick="toggleAppNotifications(event)" aria-label="Notifikasi" class="relative w-9 h-9 rounded-xl tf-surface-2 flex items-center justify-center hover:border-amber-500/60 cursor-pointer shrink-0">
+              <i class="bi bi-bell-fill text-sm"></i>
+              <span data-app-notif-badge class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+            </button>
+
+            <button type="button" onclick="toggleTheme()" aria-label="Ganti Tema" class="w-9 h-9 rounded-xl tf-surface-2 flex items-center justify-center hover:border-amber-500/60 cursor-pointer shrink-0">
+              <i data-theme-icon class="bi bi-sun-fill text-amber-400 text-sm"></i>
+            </button>
+
+            <div class="relative">
+              <button type="button" onclick="toggleProfileDropdown()" aria-label="Menu Profil" class="flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-xl tf-surface-2 hover:border-amber-500/60 cursor-pointer">
+                <span id="hdr-avatar" class="w-7 h-7 rounded-lg bg-amber-500 text-slate-950 font-heading font-bold text-xs flex items-center justify-center shrink-0">AT</span>
+                <span class="hidden lg:block text-left leading-tight">
+                  <span id="hdr-username" class="block text-xs font-bold whitespace-nowrap">admintf</span>
+                  <span class="block text-[10px] tf-text-muted whitespace-nowrap">Administrator</span>
+                </span>
+                <i class="bi bi-chevron-down text-[10px] tf-text-muted hidden sm:inline"></i>
+              </button>
+              <div id="tf-profile-menu" class="hidden absolute right-0 mt-2 w-52 tf-surface rounded-2xl p-2 shadow-xl z-50 animate-popover-up">
+                <div class="px-3 py-2 border-b tf-border mb-1">
+                  <div id="prof-menu-name" class="text-xs font-bold truncate">Administrator TradingForge</div>
+                  <div class="text-[11px] tf-text-muted truncate">Standalone Multi-Akun MT4/MT5</div>
+                </div>
+                <button type="button" onclick="closePopovers(); openPage('koneksi')" class="w-full text-left flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--surface-2)] cursor-pointer"><i class="bi bi-hdd-network text-amber-500"></i><span>Koneksi &amp; Akun</span></button>
+                <button type="button" onclick="closePopovers(); openPage('sop')" class="w-full text-left flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--surface-2)] cursor-pointer"><i class="bi bi-shield-check text-emerald-400"></i><span>Aturan Baku (SOP)</span></button>
+                <button type="button" onclick="closePopovers(); requestLogout()" class="w-full text-left flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 cursor-pointer"><i class="bi bi-box-arrow-right"></i><span>Keluar Akun</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="kill-banner" class="hidden bg-rose-600 text-white text-xs font-bold px-4 py-1.5 text-center">
+          <i class="bi bi-shield-exclamation mr-1"></i>GLOBAL KILL-SWITCH AKTIF: Eksekusi order baru pada semua akun MT4 &amp; MT5 DIJEDA (heartbeat &amp; chart broker tetap aktif).
+        </div>
+
+        <!-- COMPACT MULTI-ACCOUNT MT4/MT5 NAVTAB BAR -->
+        <div class="px-3 sm:px-5 py-2 border-t tf-border bg-[var(--bg)]/70 flex items-center justify-between gap-2">
+          <div id="account-navtabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0"></div>
+          <div id="active-acc-exec-bar" class="hidden sm:flex items-center gap-2 shrink-0 pl-2 border-l tf-border text-xs"></div>
+        </div>
+      </header>
+
+      <!-- MAIN SCROLLABLE WORKSPACE -->
+      <main id="page-stage" class="flex-1 md:overflow-y-auto p-3 sm:p-5 space-y-4 animate-tab-in"></main>
+    </div>
+  </div>
+
+  <!-- MOBILE ANDROID BOTTOM NAV — TEPAT 5 SLOT -->
+  <nav id="tf-mobile-bottom-nav" aria-label="Navigasi Bawah Aplikasi" class="md:hidden app-android-bottom-nav grid grid-cols-5 items-center text-center">
+    <button type="button" onclick="openPage('chart')" id="bnav-home" class="flex flex-col items-center justify-center min-h-[50px] rounded-xl text-amber-500 font-bold cursor-pointer">
+      <i class="bi bi-graph-up-arrow text-base"></i><span class="text-[11px] mt-0.5">Home</span>
+    </button>
+    <button type="button" onclick="openAppMobileDrawer(true)" class="flex flex-col items-center justify-center min-h-[50px] rounded-xl tf-text-muted cursor-pointer">
+      <i class="bi bi-search text-base"></i><span class="text-[11px] mt-0.5">Cari</span>
+    </button>
+    <div class="flex flex-col items-center justify-center">
+      <button type="button" onclick="openAppMobileDrawer(false)" aria-label="Buka semua menu" class="app-fab-center cursor-pointer"><i class="bi bi-grid-fill text-lg"></i></button>
+      <span class="text-[10px] font-bold text-amber-500 mt-0.5">Menu</span>
+    </div>
+    <button type="button" onclick="toggleAppNotifications(event)" class="relative flex flex-col items-center justify-center min-h-[50px] rounded-xl tf-text-muted cursor-pointer">
+      <span class="relative"><i class="bi bi-bell-fill text-base"></i><span data-app-notif-badge class="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">0</span></span>
+      <span class="text-[11px] mt-0.5">Notif</span>
+    </button>
+    <button type="button" onclick="requestLogout()" class="flex flex-col items-center justify-center min-h-[50px] rounded-xl text-rose-500 cursor-pointer">
+      <i class="bi bi-box-arrow-right text-base"></i><span class="text-[11px] mt-0.5 font-semibold">Keluar</span>
+    </button>
+  </nav>
+
+  <!-- MOBILE APP DRAWER 3-KOLOM -->
+  <div id="app-mobile-drawer" class="hidden fixed inset-0 z-[65] bg-slate-950/70 backdrop-blur-sm items-end justify-center" onclick="if(event.target===this) closeAppMobileDrawer()">
+    <div class="animate-sheet-up w-full max-w-lg tf-surface rounded-t-3xl overflow-hidden max-h-[88dvh] flex flex-col" style="padding-bottom: calc(1rem + var(--app-safe-bottom));">
+      <div class="pt-2.5 pb-1 flex justify-center"><span class="w-10 h-1.5 rounded-full bg-slate-500/40"></span></div>
+      <div class="px-4 py-3 border-b tf-border flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-heading font-bold text-sm flex items-center justify-center shrink-0">AT</span>
+          <div class="min-w-0">
+            <div class="font-heading font-bold text-sm truncate">TradingForge v4</div>
+            <div class="text-[11px] tf-text-muted flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>Multi-Akun MT4 &amp; MT5 Live</span></div>
+          </div>
+        </div>
+        <button type="button" onclick="closeAppMobileDrawer()" class="w-8 h-8 rounded-full tf-surface-2 flex items-center justify-center cursor-pointer"><i class="bi bi-x-lg text-xs"></i></button>
+      </div>
+      <div class="px-4 pt-3">
+        <div class="relative">
+          <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-xs tf-text-muted"></i>
+          <input id="app-drawer-search" type="search" oninput="filterDrawerMenu(this.value)" placeholder="Cari menu (Chart, Jurnal, Statistik, WA/TG)..." class="w-full pl-9 pr-3 py-2.5 rounded-xl tf-surface-2 text-sm outline-none focus:border-amber-500">
+        </div>
+      </div>
+      <div class="p-4 overflow-y-auto">
+        <div class="grid grid-cols-3 gap-2.5 text-center">
+          <button type="button" onclick="drawerGo('chart')" data-drawer-label="chart posisi order snr backtest replay" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-amber-500 bg-amber-500/15"><i class="bi bi-graph-up-arrow text-lg"></i></span><span class="text-xs font-bold">Chart</span></button>
+          <button type="button" onclick="drawerGo('journal')" data-drawer-label="jurnal transaksi riwayat csv reset" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-emerald-500 bg-emerald-500/15"><i class="bi bi-journal-text text-lg"></i></span><span class="text-xs font-bold">Jurnal</span></button>
+          <button type="button" onclick="drawerGo('statistik')" data-drawer-label="dashboard statistik kpi matriks" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-sky-400 bg-sky-500/15"><i class="bi bi-pie-chart-fill text-lg"></i></span><span class="text-xs font-bold">Statistik</span></button>
+          <button type="button" onclick="drawerGo('tfhub')" data-drawer-label="traders family hub sinyal" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-purple-400 bg-purple-500/15"><i class="bi bi-broadcast text-lg"></i></span><span class="text-xs font-bold">TF Hub</span></button>
+          <button type="button" onclick="drawerGo('sop')" data-drawer-label="aturan baku sop paten" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-teal-400 bg-teal-500/15"><i class="bi bi-shield-check text-lg"></i></span><span class="text-xs font-bold">Aturan</span></button>
+          <button type="button" onclick="drawerGo('koneksi')" data-drawer-label="koneksi akun mt4 mt5 api key wa telegram notifikasi" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-rose-400 bg-rose-500/15"><i class="bi bi-hdd-network-fill text-lg"></i></span><span class="text-xs font-bold">Koneksi</span></button>
+          <button type="button" onclick="closeAppMobileDrawer(); openAddAccountModal()" data-drawer-label="tambah akun mt4 mt5 baru" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-amber-500 bg-amber-500/15"><i class="bi bi-plus-circle-fill text-lg"></i></span><span class="text-xs font-bold">+ Akun</span></button>
+          <button type="button" onclick="toggleTheme()" data-drawer-label="tema gelap terang" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-amber-400 bg-amber-500/15"><i data-theme-icon class="bi bi-sun-fill text-lg"></i></span><span data-theme-label class="text-xs font-bold">Tema</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTIFIKASI POPOVER -->
+  <div id="app-notif-popover" class="hidden fixed right-3 top-16 z-[70] w-[calc(100vw-24px)] max-w-sm tf-surface rounded-2xl shadow-2xl overflow-hidden animate-popover-up">
+    <div class="px-4 py-3 border-b tf-border flex items-center justify-between">
+      <span class="font-heading font-bold text-sm">Log Aktivitas &amp; Notifikasi</span>
+      <button type="button" onclick="markNotifsRead()" class="text-xs font-bold text-amber-500 hover:underline cursor-pointer">Tandai dibaca</button>
+    </div>
+    <div id="notif-list" class="max-h-72 overflow-y-auto divide-y tf-border text-xs"></div>
+  </div>
+
+  <!-- MODAL KONFIRMASI KELUAR -->
+  <div id="modal-logout-confirm" class="hidden fixed inset-0 z-[75] bg-slate-950/75 backdrop-blur-sm items-center justify-center p-4" onclick="if(event.target===this) closeLogoutModal()">
+    <div class="tf-modal-panel tf-surface rounded-2xl w-full max-w-sm p-5 space-y-4">
+      <div class="md:hidden w-10 h-1.5 rounded-full bg-slate-500/40 mx-auto"></div>
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0"><i class="bi bi-box-arrow-right text-lg"></i></div>
+        <div><h3 class="font-heading font-bold text-base">Keluar dari akun?</h3><p class="text-xs tf-text-muted mt-1">Service background MT4/MT5 tetap aktif meski browser ditutup.</p></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" onclick="closeLogoutModal()" class="py-2.5 rounded-xl tf-surface-2 text-xs font-bold cursor-pointer">Batal</button>
+        <button type="button" onclick="confirmLogout()" class="py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer">Ya, Keluar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TAMBAH AKUN MT4/MT5 -->
+  <div id="modal-add-account" class="hidden fixed inset-0 z-[72] bg-slate-950/75 backdrop-blur-sm items-center justify-center p-4" onclick="if(event.target===this) closeAddAccountModal()">
+    <div class="tf-modal-panel tf-surface rounded-2xl w-full max-w-md p-5 space-y-4">
+      <div class="md:hidden w-10 h-1.5 rounded-full bg-slate-500/40 mx-auto"></div>
+      <div class="flex items-center justify-between"><h3 class="font-heading font-bold text-base">Tambah Akun MT4 / MT5</h3><button type="button" onclick="closeAddAccountModal()" class="w-8 h-8 rounded-full tf-surface-2 flex items-center justify-center cursor-pointer"><i class="bi bi-x-lg text-xs"></i></button></div>
+      <form onsubmit="submitAddAccount(event)" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="block font-bold mb-1">Platform</label><select id="new-acc-plat" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-bold outline-none"><option value="MT5">MetaTrader 5 (MT5)</option><option value="MT4">MetaTrader 4 (MT4)</option></select></div>
+          <div><label class="block font-bold mb-1">Login Akun</label><input id="new-acc-login" type="number" required placeholder="5060991122" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none"></div>
+        </div>
+        <div><label class="block font-bold mb-1">Label Akun</label><input id="new-acc-label" type="text" required placeholder="mis. MT4 Exness Cent" class="w-full px-3 py-2 rounded-xl tf-surface-2 outline-none"></div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="block font-bold mb-1">Broker</label><input id="new-acc-broker" type="text" required placeholder="Exness" class="w-full px-3 py-2 rounded-xl tf-surface-2 outline-none"></div>
+          <div><label class="block font-bold mb-1">Server</label><input id="new-acc-server" type="text" required placeholder="Exness-Real4" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none"></div>
+        </div>
+        <label class="flex items-center gap-2 font-semibold cursor-pointer"><input id="new-acc-legacy" type="checkbox" class="accent-amber-500"><span>Pakai API Key Lama (<code>tf_live_3cf3...a7fa</code>)</span></label>
+        <div class="grid grid-cols-2 gap-2 pt-1"><button type="button" onclick="closeAddAccountModal()" class="py-2.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Batal</button><button type="submit" class="py-2.5 rounded-xl bg-amber-500 text-slate-950 font-heading font-bold cursor-pointer">Simpan Akun</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL INPUT MANUAL TRANSAKSI JURNAL -->
+  <div id="modal-add-trade" class="hidden fixed inset-0 z-[72] bg-slate-950/75 backdrop-blur-sm items-center justify-center p-4" onclick="if(event.target===this) closeAddTradeModal()">
+    <div class="tf-modal-panel tf-surface rounded-2xl w-full max-w-md p-5 space-y-4">
+      <div class="md:hidden w-10 h-1.5 rounded-full bg-slate-500/40 mx-auto"></div>
+      <div class="flex items-center justify-between"><h3 class="font-heading font-bold text-base">Input Transaksi Jurnal Manual</h3><button type="button" onclick="closeAddTradeModal()" class="w-8 h-8 rounded-full tf-surface-2 flex items-center justify-center cursor-pointer"><i class="bi bi-x-lg text-xs"></i></button></div>
+      <form onsubmit="submitManualTrade(event)" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="block font-bold mb-1">Tipe</label><select id="mt-type" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-bold outline-none"><option value="BUY">BUY LIMIT</option><option value="SELL">SELL LIMIT</option></select></div>
+          <div><label class="block font-bold mb-1">Hasil</label><select id="mt-res" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-bold outline-none"><option value="TP">TP (Profit)</option><option value="SL">SL (Loss)</option></select></div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div><label class="block font-bold mb-1">Entry</label><input id="mt-entry" type="number" step="0.01" required placeholder="3620.00" class="w-full px-2.5 py-2 rounded-xl tf-surface-2 font-mono-num outline-none"></div>
+          <div><label class="block font-bold mb-1">SL</label><input id="mt-sl" type="number" step="0.01" required placeholder="3610.00" class="w-full px-2.5 py-2 rounded-xl tf-surface-2 font-mono-num outline-none"></div>
+          <div><label class="block font-bold mb-1">TP</label><input id="mt-tp" type="number" step="0.01" required placeholder="3640.00" class="w-full px-2.5 py-2 rounded-xl tf-surface-2 font-mono-num outline-none"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="block font-bold mb-1">Pips (+ / -)</label><input id="mt-pips" type="number" step="0.1" required placeholder="200" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none"></div>
+          <div><label class="block font-bold mb-1">Tanggal (YYYY-MM-DD)</label><input id="mt-date" type="text" required class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none"></div>
+        </div>
+        <div><label class="block font-bold mb-1">Level SNR / Catatan</label><input id="mt-notes" type="text" placeholder="S1 Daily Support • ForgeSNR" class="w-full px-3 py-2 rounded-xl tf-surface-2 outline-none"></div>
+        <div class="grid grid-cols-2 gap-2 pt-1"><button type="button" onclick="closeAddTradeModal()" class="py-2.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Batal</button><button type="submit" class="py-2.5 rounded-xl bg-emerald-600 text-white font-heading font-bold cursor-pointer">Simpan ke SQLite</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL TAMBAH / EDIT CHANNEL WA / TELEGRAM -->
+  <div id="modal-add-channel" class="hidden fixed inset-0 z-[72] bg-slate-950/75 backdrop-blur-sm items-center justify-center p-4" onclick="if(event.target===this) closeAddChannelModal()">
+    <div class="tf-modal-panel tf-surface rounded-2xl w-full max-w-md p-5 space-y-4">
+      <div class="md:hidden w-10 h-1.5 rounded-full bg-slate-500/40 mx-auto"></div>
+      <div class="flex items-center justify-between">
+        <h3 id="ch-modal-title" class="font-heading font-bold text-base">Tambah Channel WA / Telegram</h3>
+        <button type="button" onclick="closeAddChannelModal()" class="w-8 h-8 rounded-full tf-surface-2 flex items-center justify-center cursor-pointer"><i class="bi bi-x-lg text-xs"></i></button>
+      </div>
+      <form onsubmit="submitAddChannel(event)" class="space-y-3 text-xs">
+        <input type="hidden" id="ch-edit-id" value="">
+        <div>
+          <label class="block font-bold mb-1">Provider</label>
+          <select id="ch-prov" onchange="toggleChCountryField()" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-bold outline-none">
+            <option value="TELEGRAM">Telegram Bot</option>
+            <option value="WHATSAPP">WhatsApp (Fonnte)</option>
+          </select>
+        </div>
+        <div><label class="block font-bold mb-1">Label Channel</label><input id="ch-label" type="text" required placeholder="mis. Bot Iqbal / Sinyal WA Pribadi" class="w-full px-3 py-2 rounded-xl tf-surface-2 outline-none"></div>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block font-bold mb-1">Target (Chat ID / No. WA)</label>
+            <input id="ch-target" type="text" required placeholder="-100192837465 atau 0896xxxx" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none">
+          </div>
+          <div id="ch-cc-wrap">
+            <label class="block font-bold mb-1">Kode Negara</label>
+            <input id="ch-cc" type="text" value="62" placeholder="62" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none">
+          </div>
+        </div>
+        <div>
+          <label class="block font-bold mb-1">Token API (Bot Token Telegram / Fonnte Token)</label>
+          <div class="flex gap-1.5">
+            <input id="ch-token" type="password" required placeholder="Masukkan token bot / Fonnte" class="flex-1 px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none">
+            <button type="button" onclick="toggleChTokenVisibility()" title="Tampilkan / sembunyikan token" class="px-3 py-2 rounded-xl tf-surface-2 cursor-pointer"><i id="ch-token-eye" class="bi bi-eye"></i></button>
+          </div>
+          <div id="ch-token-hint" class="text-[10px] tf-text-muted mt-1">Untuk WhatsApp Fonnte, pastikan perangkat sudah status <strong>Connected</strong> di dashboard <code>md.fonnte.com</code>.</div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button type="button" onclick="closeAddChannelModal()" class="py-2.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Batal</button>
+          <button type="submit" id="ch-submit-btn" class="py-2.5 rounded-xl bg-amber-500 text-slate-950 font-heading font-bold cursor-pointer">Simpan Channel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL KONFIRMASI RESET DATA JURNAL TRANSAKSI -->
+  <div id="modal-reset-journal" class="hidden fixed inset-0 z-[75] bg-slate-950/75 backdrop-blur-sm items-center justify-center p-4" onclick="if(event.target===this) closeResetJournalModal()">
+    <div class="tf-modal-panel tf-surface rounded-2xl w-full max-w-sm p-5 space-y-4">
+      <div class="md:hidden w-10 h-1.5 rounded-full bg-slate-500/40 mx-auto"></div>
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0"><i class="bi bi-trash3-fill text-lg"></i></div>
+        <div>
+          <h3 class="font-heading font-bold text-base">Reset semua data Jurnal Transaksi?</h3>
+          <p class="text-xs tf-text-muted mt-1">Seluruh data transaksi jurnal pada akun aktif akan dikosongkan. Anda dapat mengisinya kembali dari hasil simpan Visual Backtest atau input manual.</p>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" onclick="closeResetJournalModal()" class="py-2.5 rounded-xl tf-surface-2 text-xs font-bold cursor-pointer">Batal</button>
+        <button type="button" onclick="confirmResetJournal()" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer">Ya, Reset Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="tf-toast" class="hidden fixed bottom-20 md:bottom-5 right-4 z-[80] max-w-sm tf-surface border-amber-500/60 px-4 py-2.5 rounded-2xl shadow-2xl text-xs font-semibold flex items-center gap-2">
+    <i class="bi bi-check-circle-fill text-amber-500"></i><span id="tf-toast-msg">OK</span>
+  </div>
+
+  <script src="/app-mobile.js?v=5.0"></script>
+  <script src="/snr-backtest-engine.js?v=5.7"></script>
+  <script src="/app.js?v=5.7"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+node_modules/
+apps/api/dist/
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+desain-ui-ux/
+scripts/windows/launch-browser.vbs
+scripts/windows/run-daemon.ps1
+*.local
+*.local.md
+.env
+logs/
+*.log
+_tmp_*

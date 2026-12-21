@@ -1,0 +1,13 @@
+{
+  "name": "trading-forge-root",
+  "version": "4.0.0",
+  "private": true,
+  "description": "TradingForge v4 Standalone Multi-Account MT4/MT5 Platform (Node.js + TypeScript + SQLite WAL)",
+  "scripts": {
+    "dev": "npm --prefix apps/api run dev",
+    "build": "npm --prefix apps/api run build",
+    "start": "npm --prefix apps/api run start",
+    "migrate": "npm --prefix apps/api run migrate",
+    "test": "npm --prefix apps/api run test"
+  }
+}

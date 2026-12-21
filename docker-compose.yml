@@ -1,0 +1,25 @@
+services:
+  trading-forge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trading-forge-v4
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      NODE_ENV: production
+      PORT: 8000
+      HOST: 0.0.0.0
+      DB_PATH: /app/data/trading-forge.sqlite
+      STALE_HEARTBEAT_SEC: ${STALE_HEARTBEAT_SEC:-120}
+      DEFAULT_LEGACY_API_KEY: ${DEFAULT_LEGACY_API_KEY:-tf_live_3cf375561b08a7fa}
+    volumes:
+      - ./data:/app/data
+      - ./ea:/app/ea:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/api/v1/health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
