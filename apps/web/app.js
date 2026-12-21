@@ -3020,21 +3020,30 @@ async function renderChartDbPage(stage) {
       <!-- IMPORT FILE CSV/JSON & SYNC INTERNET -->
       <div class="lg:col-span-4 space-y-4">
         <div class="tf-surface rounded-2xl p-4 space-y-3">
-          <h3 class="font-heading font-bold text-sm flex items-center gap-1.5"><i class="bi bi-cloud-arrow-down-fill text-emerald-400"></i><span>Tarik Data H1 dari Internet</span></h3>
-          <p class="tf-text-muted text-[11px]">Ambil data candle H1 valid langsung dari feed market internet untuk pair pilihan lalu simpan ke Database Chart.</p>
-          <div class="flex gap-2">
-            <select id="cdb-sync-sym" class="flex-1 px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none">
-              <option value="XAUUSD">XAUUSD (Gold Spot)</option>
+          <h3 class="font-heading font-bold text-sm flex items-center gap-1.5"><i class="bi bi-cloud-arrow-down-fill text-emerald-400"></i><span>Tarik Data H1 (Dukascopy / Internet)</span></h3>
+          <p class="tf-text-muted text-[11px]">Mendukung langsung feed institusional <strong>Dukascopy Swiss Bank</strong> (<code>dukascopy-node</code>, XAUUSD sejak 5 Mei 2003) &amp; fallback otomatis Yahoo Finance H1.</p>
+          <div class="grid grid-cols-2 gap-2">
+            <select id="cdb-sync-sym" class="px-2.5 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none">
+              <option value="XAUUSD">XAUUSD (Gold)</option>
               <option value="EURUSD">EURUSD</option>
               <option value="GBPUSD">GBPUSD</option>
               <option value="USDJPY">USDJPY</option>
               <option value="BTCUSD">BTCUSD</option>
               <option value="XAGUSD">XAGUSD (Silver)</option>
             </select>
-            <button type="button" id="btn-cdb-sync" onclick="syncChartDbInternet(document.getElementById('cdb-sync-sym').value)" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer whitespace-nowrap">
-              <i class="bi bi-download mr-1"></i>Tarik H1
-            </button>
+            <select id="cdb-sync-prov" class="px-2.5 py-2 rounded-xl tf-surface-2 font-bold outline-none">
+              <option value="auto">Auto (Dukascopy → Yahoo)</option>
+              <option value="dukascopy">Dukascopy Bank (2003+)</option>
+              <option value="yahoo">Yahoo Finance (2 Thn)</option>
+            </select>
           </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="block text-[10px] tf-text-muted mb-0.5">Dari (Dukascopy)</label><input id="cdb-sync-from" type="date" value="2003-05-05" class="w-full px-2.5 py-1.5 rounded-xl tf-surface-2 font-mono-num text-[11px] outline-none"></div>
+            <div><label class="block text-[10px] tf-text-muted mb-0.5">Sampai</label><input id="cdb-sync-to" type="date" value="${new Date().toISOString().slice(0, 10)}" class="w-full px-2.5 py-1.5 rounded-xl tf-surface-2 font-mono-num text-[11px] outline-none"></div>
+          </div>
+          <button type="button" id="btn-cdb-sync" onclick="syncChartDbInternet(document.getElementById('cdb-sync-sym').value)" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer">
+            <i class="bi bi-download mr-1"></i>Tarik Data H1 Sekarang
+          </button>
         </div>
 
         <div class="tf-surface rounded-2xl p-4 space-y-3">
@@ -3079,16 +3088,25 @@ window.useChartDbPair = async function (symbol) {
 
 window.syncChartDbInternet = async function (symbol) {
   const btn = document.getElementById('btn-cdb-sync');
+  const provider = document.getElementById('cdb-sync-prov')?.value || 'auto';
+  const fromDate = document.getElementById('cdb-sync-from')?.value || '';
+  const toDate = document.getElementById('cdb-sync-to')?.value || '';
   if (btn) { btn.disabled = true; btn.textContent = 'Mengunduh...'; }
   try {
-    const res = await api('/api/v1/chart-db/sync-internet', { method: 'POST', body: { symbol } });
+    const res = await api('/api/v1/chart-db/sync-internet', {
+      method: 'POST',
+      body: { symbol, provider, fromDate, toDate },
+    });
     await loadAccounts(true);
-    toast(`Berhasil! ${res.synced.toLocaleString('id-ID')} bar H1 ${res.symbol} disinkronkan (Total: ${res.totalBars.toLocaleString('id-ID')} bar).`);
+    toast(
+      `Berhasil (${String(res.provider || 'internet').toUpperCase()})! ${res.synced.toLocaleString('id-ID')} bar H1 ${res.symbol} disinkronkan (Total: ${res.totalBars.toLocaleString('id-ID')} bar).` +
+      (res.fallbackFromDukascopy ? ' (Fallback Yahoo: Dukascopy diblokir ISP lokal)' : '')
+    );
     await renderCurrentPage();
   } catch (err) {
     toast(err.message, true);
   } finally {
-    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-download mr-1"></i>Tarik H1'; }
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-download mr-1"></i>Tarik Data H1 Sekarang'; }
   }
 };
 

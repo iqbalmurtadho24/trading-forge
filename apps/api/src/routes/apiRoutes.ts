@@ -770,6 +770,105 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
   app.post('/api/v1/chart-db/sync-internet', async (req, reply) => {
     const body = (req.body as Record<string, any>) || {};
     const symbol = String(body.symbol || 'XAUUSD').toUpperCase().replace(/[^A-Z0-9._-]/g, '') || 'XAUUSD';
+    const provider = String(body.provider || 'dukascopy').toLowerCase(); // dukascopy | yahoo | auto
+    const fromStr = String(body.fromDate || '').trim();
+    const toStr = String(body.toDate || '').trim();
+
+    const saveRows = (rows: Candle[], sourceLabel: string) => {
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO internal_charts (symbol, timeframe, time, open, high, low, close, volume, source)
+         VALUES (?, '1h', ?, ?, ?, ?, ?, ?, ?)`
+      );
+      let synced = 0;
+      db.exec('BEGIN');
+      try {
+        for (const c of rows) {
+          if (!c.time || !Number.isFinite(c.open) || !Number.isFinite(c.close) || c.open <= 0 || c.close <= 0) continue;
+          const hi = Math.max(Number.isFinite(c.high) ? c.high : c.open, c.open, c.close);
+          const lo = Math.min(Number.isFinite(c.low) ? c.low : c.open, c.open, c.close);
+          if (lo <= 0) continue;
+          stmt.run(symbol, c.time, Number(c.open.toFixed(4)), Number(hi.toFixed(4)), Number(lo.toFixed(4)), Number(c.close.toFixed(4)), Number(c.volume || 0), sourceLabel);
+          synced++;
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+      const prevMeta = db
+        .prepare("SELECT source_label FROM internal_chart_meta WHERE symbol = ? AND timeframe = '1h'")
+        .get(symbol) as { source_label: string } | undefined;
+      const finalLabel = prevMeta?.source_label && !prevMeta.source_label.includes(sourceLabel)
+        ? `${prevMeta.source_label} + ${sourceLabel}`
+        : sourceLabel;
+      const stat = recomputeInternalChartMeta(symbol, '1h', finalLabel);
+      return { synced, stat };
+    };
+
+    const DUKA_MAP: Record<string, string> = {
+      XAUUSD: 'xauusd',
+      XAGUSD: 'xagusd',
+      EURUSD: 'eurusd',
+      GBPUSD: 'gbpusd',
+      USDJPY: 'usdjpy',
+      AUDUSD: 'audusd',
+      USDCAD: 'usdcad',
+      USDCHF: 'usdchf',
+      BTCUSD: 'btcusd',
+      ETHUSD: 'ethusd',
+    };
+
+    let dukaErrMsg = '';
+    if (provider === 'dukascopy' || provider === 'auto') {
+      const instrument = DUKA_MAP[symbol] || symbol.toLowerCase();
+      try {
+        const dukaMod = (await import('dukascopy-node')) as any;
+        const getHistoricalRates = dukaMod.getHistoricalRates || dukaMod.default?.getHistoricalRates;
+        const toDate = toStr ? new Date(toStr) : new Date();
+        const fromDate = fromStr ? new Date(fromStr) : new Date(toDate.getTime() - 365 * 24 * 3600 * 1000);
+        const data = await getHistoricalRates({
+          instrument,
+          dates: { from: fromDate, to: toDate },
+          timeframe: 'h1',
+          format: 'json',
+          volumes: true,
+          batchSize: 10,
+          pauseBetweenBatchesMs: 500,
+          retryCount: 2,
+        });
+        const candles: Candle[] = (Array.isArray(data) ? data : []).map((r: any) => ({
+          time: parseTimestampLoose(r.timestamp ?? r.time),
+          open: Number(r.open),
+          high: Number(r.high),
+          low: Number(r.low),
+          close: Number(r.close),
+          volume: Number(r.volume || 0),
+        }));
+        if (candles.length > 0) {
+          const { synced, stat } = saveRows(candles, `Dukascopy H1 (${instrument})`);
+          return {
+            success: true,
+            provider: 'dukascopy',
+            symbol,
+            instrument,
+            synced,
+            totalBars: stat.c,
+            firstTime: stat.mn,
+            lastTime: stat.mx,
+          };
+        }
+        dukaErrMsg = `Dukascopy mengembalikan 0 candle untuk ${instrument}.`;
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        dukaErrMsg = rawMsg.toLowerCase().includes('fetch failed') || rawMsg.includes('ECONNREFUSED')
+          ? 'Server datafeed.dukascopy.com terblokir DNS ISP lokal. Gunakan di VPS / jaringan terbuka, pilih provider Yahoo Finance, atau unggah file CSV/JSON hasil dukascopy-node.'
+          : `Dukascopy Error: ${rawMsg}`;
+      }
+      if (provider === 'dukascopy') {
+        return reply.code(502).send({ success: false, error: dukaErrMsg });
+      }
+    }
+
     const YAHOO_MAP: Record<string, string> = {
       XAUUSD: 'GC=F',
       XAGUSD: 'SI=F',
@@ -792,40 +891,30 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
       const res = data?.chart?.result?.[0];
       const tsArr: number[] = res?.timestamp || [];
       const q = res?.indicators?.quote?.[0] || {};
-      const stmt = db.prepare(
-        `INSERT OR REPLACE INTO internal_charts (symbol, timeframe, time, open, high, low, close, volume, source)
-         VALUES (?, '1h', ?, ?, ?, ?, ?, ?, ?)`
-      );
-      const sourceLabel = `Internet Sync (${yTicker} H1)`;
-      let synced = 0;
-      db.exec('BEGIN');
-      try {
-        for (let i = 0; i < tsArr.length; i++) {
-          const t = Number(tsArr[i]);
-          const o = Number(q.open?.[i]);
-          const h = Number(q.high?.[i]);
-          const l = Number(q.low?.[i]);
-          const c = Number(q.close?.[i]);
-          const v = Number(q.volume?.[i] || 0);
-          if (!t || !Number.isFinite(o) || !Number.isFinite(c) || o <= 0 || c <= 0) continue;
-          const hi = Math.max(Number.isFinite(h) ? h : o, o, c);
-          const lo = Math.min(Number.isFinite(l) ? l : o, o, c);
-          if (lo <= 0) continue;
-          stmt.run(symbol, t, Number(o.toFixed(4)), Number(hi.toFixed(4)), Number(lo.toFixed(4)), Number(c.toFixed(4)), v, sourceLabel);
-          synced++;
-        }
-        db.exec('COMMIT');
-      } catch (err) {
-        db.exec('ROLLBACK');
-        throw err;
+      const rows: Candle[] = [];
+      for (let i = 0; i < tsArr.length; i++) {
+        rows.push({
+          time: Number(tsArr[i]),
+          open: Number(q.open?.[i]),
+          high: Number(q.high?.[i]),
+          low: Number(q.low?.[i]),
+          close: Number(q.close?.[i]),
+          volume: Number(q.volume?.[i] || 0),
+        });
       }
-
-      const prevMeta = db
-        .prepare("SELECT source_label FROM internal_chart_meta WHERE symbol = ? AND timeframe = '1h'")
-        .get(symbol) as { source_label: string } | undefined;
-      const finalLabel = prevMeta?.source_label?.includes('2004') ? `${prevMeta.source_label} + Internet Sync` : sourceLabel;
-      const stat = recomputeInternalChartMeta(symbol, '1h', finalLabel);
-      return { success: true, symbol, ticker: yTicker, synced, totalBars: stat.c, firstTime: stat.mn, lastTime: stat.mx };
+      const { synced, stat } = saveRows(rows, `Yahoo Finance H1 (${yTicker})`);
+      return {
+        success: true,
+        provider: 'yahoo',
+        fallbackFromDukascopy: Boolean(dukaErrMsg),
+        dukascopyNote: dukaErrMsg || undefined,
+        symbol,
+        ticker: yTicker,
+        synced,
+        totalBars: stat.c,
+        firstTime: stat.mn,
+        lastTime: stat.mx,
+      };
     } catch (err) {
       return reply.code(502).send({ success: false, error: err instanceof Error ? err.message : String(err) });
     }
