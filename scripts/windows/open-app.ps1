@@ -38,4 +38,14 @@ if (-not (Test-TfHealth)) {
   }
 }
 
+# Pastikan MT5 H1 Live Bridge ikut aktif di latar belakang jika Python & script tersedia
+$pyExe = (Get-Command python -ErrorAction SilentlyContinue).Source
+$bridgePy = Join-Path $AppDir 'scripts\mt5_live_bridge.py'
+if ($pyExe -and (Test-Path $bridgePy)) {
+  $bridgeRunning = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'python.exe' -and $_.CommandLine -match 'trading-forge\\scripts\\mt5_live_bridge\.py' }
+  if (-not $bridgeRunning) {
+    Start-Process -FilePath $pyExe -ArgumentList "`"$bridgePy`"" -WorkingDirectory $AppDir -WindowStyle Hidden
+  }
+}
+
 Start-Process $url
