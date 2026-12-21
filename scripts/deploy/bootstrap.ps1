@@ -171,14 +171,15 @@ $startupVbs = Join-Path $startupDir 'TradingForge-v4-AutoStart.vbs'
 $startupVbsContent = "CreateObject(`"WScript.Shell`").Run `"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"`"$bgRunner`"`"`", 0, False"
 Set-Content -Path $startupVbs -Value $startupVbsContent -Encoding ASCII
 
-# 5B. Windows Scheduled Task (auto-restart otomatis jika proses berhenti)
+# 5B. Windows Scheduled Task (opsional jika Run as Administrator — auto-restart otomatis)
 try {
   $action   = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$bgRunner`"" -WorkingDirectory $InstallDir
   $trigger  = New-ScheduledTaskTrigger -AtLogOn
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Description 'TradingForge v4 Multi-Account MT4/MT5 Standalone Server' -Force | Out-Null
+  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Description 'TradingForge v4 Multi-Account MT4/MT5 Standalone Server' -Force -ErrorAction Stop | Out-Null
+  Write-Host "  [OK] Auto-Start ganda aktif (Startup Folder + Scheduled Task)." -ForegroundColor Green
 } catch {
-  Write-Host "  [Info] Scheduled Task dilewati (non-admin); Auto-Start via Windows Startup Folder tetap 100% AKTIF." -ForegroundColor DarkYellow
+  Write-Host "  [OK] Auto-Start aktif via Windows Startup Folder (tanpa perlu hak Administrator)." -ForegroundColor Green
 }
 
 # Segarkan cache ikon Desktop agar logo TradingForge langsung tampil
