@@ -34,8 +34,26 @@ function mapAccountRow(db: SqliteDB, row: Record<string, any>) {
   try { orders = JSON.parse(String(row.orders_json || '[]')); } catch { orders = []; }
 
   const classified = classifyBrokerPositions(positions, Number(row.magic_number || PATEN_RULES.defaultMagicNumber));
-  const candleCount = (db.prepare("SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ? AND timeframe = '1h'").get(row.id) as { c: number }).c
-    || (db.prepare('SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ?').get(row.id) as { c: number }).c;
+  const isInternal = String(row.platform || '') === 'INTERNAL' || String(row.id) === 'acc_internal_sim';
+  const sym = String(row.chart_symbol || 'XAUUSD').toUpperCase();
+  const brokerCandleCount = isInternal
+    ? 0
+    : (db.prepare("SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ? AND timeframe = '1h'").get(row.id) as { c: number }).c
+      || (db.prepare('SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ?').get(row.id) as { c: number }).c;
+  const internalMeta = db
+    .prepare("SELECT bars_count FROM internal_chart_meta WHERE symbol = ? AND timeframe = '1h'")
+    .get(sym) as { bars_count: number } | undefined;
+  const internalCandleCount = Number(internalMeta?.bars_count || 0);
+  const chartSource = isInternal
+    ? 'DATABASE'
+    : String(row.chart_source || 'BROKER') === 'DATABASE'
+      ? 'DATABASE'
+      : brokerCandleCount > 0
+        ? 'BROKER'
+        : internalCandleCount > 0
+          ? 'DATABASE'
+          : 'BROKER';
+  const candleCount = chartSource === 'DATABASE' ? internalCandleCount : brokerCandleCount;
   const tradeCount = (db.prepare('SELECT COUNT(*) as c FROM trades WHERE account_id = ? AND is_deleted = 0').get(row.id) as { c: number }).c;
   const keyRow = db.prepare('SELECT key_prefix, raw_key, is_legacy FROM api_keys WHERE account_id = ? AND is_active = 1 LIMIT 1').get(row.id) as
     | { key_prefix: string; raw_key: string; is_legacy: number }
@@ -45,6 +63,7 @@ function mapAccountRow(db: SqliteDB, row: Record<string, any>) {
     id: String(row.id),
     label: String(row.label),
     platform: String(row.platform || 'MT5'),
+    isInternal,
     login: Number(row.login || 0),
     broker: String(row.broker || ''),
     server: String(row.server || ''),
@@ -53,12 +72,16 @@ function mapAccountRow(db: SqliteDB, row: Record<string, any>) {
     equity: Number(row.equity || 0),
     leverage: Number(row.leverage || 100),
     magicNumber: Number(row.magic_number || PATEN_RULES.defaultMagicNumber),
-    chartSymbol: String(row.chart_symbol || 'XAUUSD'),
+    chartSymbol: sym,
+    chartSource,
+    preferredChartSource: String(row.chart_source || (isInternal ? 'DATABASE' : 'BROKER')),
     timeframe: '1h',
     digits: Number(row.digits || 2),
     bid: Number(row.bid || 0),
     ask: Number(row.ask || 0),
     candleCount,
+    brokerCandleCount,
+    internalCandleCount,
     tradeCount,
     openPositionsCount: classified.positions.length,
     externalPositionsCount: classified.externalCount,
@@ -69,7 +92,7 @@ function mapAccountRow(db: SqliteDB, row: Record<string, any>) {
     executionEnabled: row.execution_enabled === 1,
     recoveryEnabled: row.recovery_enabled === 1,
     operationMode: String(row.operation_mode || 'NORMAL'),
-    status,
+    status: isInternal ? 'INTERNAL' : status,
     lastHeartbeatAt: lastHb,
     lastHeartbeatAgeSec: ageSec,
     recommendedLot: calculateMarginUsedLot(Number(row.equity || row.balance || 10000), Number(row.leverage || 100)),
@@ -288,16 +311,26 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
     return { success: true, globalKillSwitch: paused, reason, affectedAccounts: count };
   });
 
-  // Multi-Account MT4 & MT5 List & Create
+  // Multi-Account MT4 & MT5 List & Create (eksklusif akun broker + kirim juga internalAccount & chartDbPairs)
   app.get('/api/v1/accounts', async () => {
-    const rows = db.prepare('SELECT * FROM mt_accounts ORDER BY created_at ASC').all() as Array<Record<string, any>>;
+    const brokerRows = db
+      .prepare("SELECT * FROM mt_accounts WHERE platform != 'INTERNAL' AND id != 'acc_internal_sim' ORDER BY created_at ASC")
+      .all() as Array<Record<string, any>>;
+    const internalRow = db
+      .prepare("SELECT * FROM mt_accounts WHERE id = 'acc_internal_sim' LIMIT 1")
+      .get() as Record<string, any> | undefined;
+    const chartDbPairs = db
+      .prepare('SELECT symbol, timeframe, source_label, bars_count, first_time, last_time, updated_at FROM internal_chart_meta ORDER BY bars_count DESC, symbol ASC')
+      .all();
     const kill = getSetting<{ paused: boolean }>(db, 'global_kill_switch', { paused: false });
     return {
       success: true,
       globalKillSwitch: kill.paused,
       session: getXauusdSession(),
       patenRules: PATEN_RULES,
-      accounts: rows.map((r) => mapAccountRow(db, r)),
+      accounts: brokerRows.map((r) => mapAccountRow(db, r)),
+      internalAccount: internalRow ? mapAccountRow(db, internalRow) : null,
+      chartDbPairs,
     };
   });
 
@@ -314,8 +347,8 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
     db.prepare(
       `INSERT INTO mt_accounts
        (id, label, platform, login, broker, server, currency, balance, equity, leverage, magic_number,
-        chart_symbol, timeframe, digits, execution_enabled, recovery_enabled, operation_mode, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'USD', ?, ?, ?, ?, ?, '30m', 2, ?, 1, 'NORMAL', 'OFFLINE', ?)`
+        chart_symbol, timeframe, digits, execution_enabled, recovery_enabled, operation_mode, status, created_at, chart_source)
+       VALUES (?, ?, ?, ?, ?, ?, 'USD', ?, ?, ?, ?, ?, '1h', 2, ?, 1, 'NORMAL', 'OFFLINE', ?, 'BROKER')`
     ).run(
       id,
       label,
@@ -327,7 +360,7 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
       Number(body.equity || body.balance || 0),
       Number(body.leverage || 100),
       Number(body.magicNumber || PATEN_RULES.defaultMagicNumber),
-      String(body.chartSymbol || 'XAUUSD'),
+      String(body.chartSymbol || 'XAUUSD').toUpperCase(),
       body.executionEnabled ? 1 : 0,
       now
     );
@@ -354,10 +387,54 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
     return reply.code(201).send({ success: true, account: mapAccountRow(db, row) });
   });
 
-  app.delete('/api/v1/accounts/:accountId', async (req) => {
+  // Hapus akun MT4/MT5 -> BERSIHKAN TOTAL semua data broker_charts & data akun tersebut (KECUALI internal_charts Database Chart!)
+  app.delete('/api/v1/accounts/:accountId', async (req, reply) => {
     const { accountId } = req.params as { accountId: string };
-    db.prepare('DELETE FROM mt_accounts WHERE id = ?').run(accountId);
-    return { success: true };
+    if (accountId === 'acc_internal_sim') {
+      return reply.code(400).send({ success: false, error: 'Mode Internal Database Chart tidak dapat dihapus.' });
+    }
+    const deletedBrokerCandles = (
+      db.prepare('SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ?').get(accountId) as { c: number }
+    ).c;
+
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM broker_charts WHERE account_id = ?').run(accountId);
+      db.prepare('DELETE FROM heartbeats WHERE account_id = ?').run(accountId);
+      db.prepare('DELETE FROM signals WHERE account_id = ?').run(accountId);
+      db.prepare('DELETE FROM execution_acks WHERE account_id = ?').run(accountId);
+      db.prepare('DELETE FROM api_keys WHERE account_id = ?').run(accountId);
+      db.prepare('DELETE FROM trades WHERE account_id = ?').run(accountId);
+      db.prepare('DELETE FROM backtest_runs WHERE account_id = ?').run(accountId);
+      db.prepare('DELETE FROM account_notification_rules WHERE account_id = ?').run(accountId);
+      db.prepare('DELETE FROM mt_accounts WHERE id = ?').run(accountId);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return { success: true, deletedBrokerCandles };
+  });
+
+  // Switch Sumber Chart per akun (BROKER vs DATABASE Chart) & Pair aktif
+  app.patch('/api/v1/accounts/:accountId/chart-source', async (req, reply) => {
+    const { accountId } = req.params as { accountId: string };
+    const body = (req.body as Record<string, any>) || {};
+    const acc = db.prepare('SELECT * FROM mt_accounts WHERE id = ?').get(accountId) as Record<string, any> | undefined;
+    if (!acc) return reply.code(404).send({ success: false, error: 'Account not found' });
+
+    const isInternal = acc.platform === 'INTERNAL' || acc.id === 'acc_internal_sim';
+    const nextSource = isInternal
+      ? 'DATABASE'
+      : String(body.chartSource || acc.chart_source || 'BROKER').toUpperCase() === 'DATABASE'
+        ? 'DATABASE'
+        : 'BROKER';
+    const nextSym = String(body.symbol || acc.chart_symbol || 'XAUUSD').toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+
+    db.prepare('UPDATE mt_accounts SET chart_source = ?, chart_symbol = ? WHERE id = ?').run(nextSource, nextSym || 'XAUUSD', accountId);
+    const updated = db.prepare('SELECT * FROM mt_accounts WHERE id = ?').get(accountId) as Record<string, any>;
+    return { success: true, account: mapAccountRow(db, updated) };
   });
 
   // Per-Account Execution ON/OFF & Operation Mode (NORMAL vs SMART_RECOVERY)
@@ -399,17 +476,20 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
 
     const mapped = mapAccountRow(db, acc);
     const lastBar =
-      (db.prepare("SELECT time, open, high, low, close, volume FROM broker_charts WHERE account_id = ? AND timeframe = '1h' ORDER BY time DESC LIMIT 1").get(accountId) as Record<string, number> | undefined) ||
-      (db.prepare('SELECT time, open, high, low, close, volume FROM broker_charts WHERE account_id = ? ORDER BY time DESC LIMIT 1').get(accountId) as Record<string, number> | undefined);
+      mapped.chartSource === 'DATABASE'
+        ? (db.prepare("SELECT time, open, high, low, close, volume FROM internal_charts WHERE symbol = ? AND timeframe = '1h' ORDER BY time DESC LIMIT 1").get(mapped.chartSymbol) as Record<string, number> | undefined)
+        : (db.prepare("SELECT time, open, high, low, close, volume FROM broker_charts WHERE account_id = ? AND timeframe = '1h' ORDER BY time DESC LIMIT 1").get(accountId) as Record<string, number> | undefined) ||
+          (db.prepare('SELECT time, open, high, low, close, volume FROM broker_charts WHERE account_id = ? ORDER BY time DESC LIMIT 1').get(accountId) as Record<string, number> | undefined);
 
     return {
       success: true,
       accountId,
       platform: mapped.platform,
+      chartSource: mapped.chartSource,
       status: mapped.status,
       operationMode: mapped.operationMode,
-      bid: mapped.bid,
-      ask: mapped.ask,
+      bid: mapped.bid || Number(lastBar?.close || 0),
+      ask: mapped.ask || Number(lastBar?.close || 0),
       balance: mapped.balance,
       equity: mapped.equity,
       leverage: mapped.leverage,
@@ -423,47 +503,341 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
     };
   });
 
-  // Per-Account Chart Data (Timeframe baku M30) + SNR Levels
+  // Per-Account Chart Data (Timeframe baku H1) — Otomatis pilih BROKER atau DATABASE Chart (internal_charts)
   app.get('/api/v1/accounts/:accountId/chart', async (req, reply) => {
     const { accountId } = req.params as { accountId: string };
     const q = (req.query as Record<string, string>) || {};
-    const limit = Math.min(20000, Math.max(100, Number(q.limit || 5000)));
+    const limit = Math.min(200000, Math.max(100, Number(q.limit || 5000)));
     const acc = db.prepare('SELECT * FROM mt_accounts WHERE id = ?').get(accountId) as Record<string, any> | undefined;
     if (!acc) return reply.code(404).send({ success: false, error: 'Account not found' });
 
-    let rows = db
-      .prepare(
-        `SELECT time, open, high, low, close, volume
-         FROM broker_charts
-         WHERE account_id = ? AND timeframe = '1h'
-         ORDER BY time DESC
-         LIMIT ?`
-      )
-      .all(accountId, limit) as unknown as Candle[];
-    if (rows.length === 0) {
+    const isInternal = acc.platform === 'INTERNAL' || acc.id === 'acc_internal_sim';
+    const symbol = String(q.symbol || acc.chart_symbol || 'XAUUSD').toUpperCase();
+    const reqSource = String(q.source || 'auto').toLowerCase();
+    const prefSource = String(acc.chart_source || (isInternal ? 'DATABASE' : 'BROKER')).toUpperCase();
+
+    const brokerCount = isInternal
+      ? 0
+      : (db.prepare("SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ? AND timeframe = '1h'").get(accountId) as { c: number }).c;
+    const internalCount = (
+      db.prepare("SELECT COUNT(*) as c FROM internal_charts WHERE symbol = ? AND timeframe = '1h'").get(symbol) as { c: number }
+    ).c;
+
+    let useDatabase = false;
+    if (isInternal || reqSource === 'database') useDatabase = true;
+    else if (reqSource === 'broker') useDatabase = false;
+    else if (prefSource === 'DATABASE') useDatabase = true;
+    else if (brokerCount === 0 && internalCount > 0) useDatabase = true;
+
+    let rows: Candle[] = [];
+    if (useDatabase) {
+      rows = db
+        .prepare(
+          `SELECT time, open, high, low, close, volume
+           FROM internal_charts
+           WHERE symbol = ? AND timeframe = '1h'
+           ORDER BY time DESC
+           LIMIT ?`
+        )
+        .all(symbol, limit) as unknown as Candle[];
+    } else {
       rows = db
         .prepare(
           `SELECT time, open, high, low, close, volume
            FROM broker_charts
-           WHERE account_id = ?
+           WHERE account_id = ? AND timeframe = '1h'
            ORDER BY time DESC
            LIMIT ?`
         )
         .all(accountId, limit) as unknown as Candle[];
+      if (rows.length === 0) {
+        rows = db
+          .prepare(
+            `SELECT time, open, high, low, close, volume
+             FROM broker_charts
+             WHERE account_id = ?
+             ORDER BY time DESC
+             LIMIT ?`
+          )
+          .all(accountId, limit) as unknown as Candle[];
+      }
     }
     rows.reverse();
 
     const snrLevels = detectSnrLevels(rows);
+    const availablePairs = db
+      .prepare('SELECT symbol, timeframe, source_label, bars_count, first_time, last_time FROM internal_chart_meta ORDER BY bars_count DESC, symbol ASC')
+      .all();
+
     return {
       success: true,
       accountId,
-      symbol: acc.chart_symbol || 'XAUUSD',
+      symbol,
       timeframe: '1h',
-      broker: acc.broker,
+      broker: useDatabase ? 'Database Chart Internal' : acc.broker,
+      chartSource: useDatabase ? 'DATABASE' : 'BROKER',
+      brokerCandleCount: brokerCount,
+      internalCandleCount: internalCount,
+      totalAvailableBars: useDatabase ? internalCount : brokerCount,
       candleCount: rows.length,
       candles: rows,
       snrLevels,
+      availablePairs,
     };
+  });
+
+  // ==================== DATABASE CHART (INTERNAL HISTORICAL PAIR DB — ANTI HAPUS SAAT AKUN DIHAPUS) ====================
+  function recomputeInternalChartMeta(symbol: string, timeframe: string, sourceLabel: string) {
+    const stat = db
+      .prepare('SELECT COUNT(*) as c, COALESCE(MIN(time), 0) as mn, COALESCE(MAX(time), 0) as mx FROM internal_charts WHERE symbol = ? AND timeframe = ?')
+      .get(symbol, timeframe) as { c: number; mn: number; mx: number };
+    const now = Math.floor(Date.now() / 1000);
+    if (stat.c === 0) {
+      db.prepare('DELETE FROM internal_chart_meta WHERE symbol = ? AND timeframe = ?').run(symbol, timeframe);
+    } else {
+      db.prepare(
+        `INSERT INTO internal_chart_meta (symbol, timeframe, source_label, bars_count, first_time, last_time, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(symbol, timeframe) DO UPDATE SET
+           source_label = excluded.source_label,
+           bars_count = excluded.bars_count,
+           first_time = excluded.first_time,
+           last_time = excluded.last_time,
+           updated_at = excluded.updated_at`
+      ).run(symbol, timeframe, sourceLabel, stat.c, stat.mn, stat.mx, now);
+    }
+    return stat;
+  }
+
+  function parseTimestampLoose(val: unknown): number {
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      return val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
+    }
+    const s = String(val || '').trim();
+    if (!s) return 0;
+    if (/^\d{9,13}$/.test(s)) {
+      const n = Number(s);
+      return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
+    }
+    // Format MT4/MT5 / HuggingFace: "2004.06.11 07:00" atau "2025-09-30 19:00:00"
+    const normalized = s.replace(/\./g, '-').replace(' ', 'T');
+    const iso = normalized.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(normalized) ? normalized : `${normalized}Z`;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+  }
+
+  function parseUploadedCandles(body: Record<string, any>): Candle[] {
+    const out: Candle[] = [];
+    const pushClean = (t: number, o: number, h: number, l: number, c: number, v = 0) => {
+      if (!t || t < 631152000 || !Number.isFinite(o) || !Number.isFinite(c) || o <= 0 || c <= 0) return;
+      const hi = Math.max(Number.isFinite(h) ? h : o, o, c);
+      const lo = Math.min(Number.isFinite(l) ? l : o, o, c);
+      if (lo <= 0) return;
+      out.push({
+        time: t,
+        open: Number(o.toFixed(4)),
+        high: Number(hi.toFixed(4)),
+        low: Number(lo.toFixed(4)),
+        close: Number(c.toFixed(4)),
+        volume: Number.isFinite(v) ? v : 0,
+      });
+    };
+
+    if (Array.isArray(body.candles)) {
+      for (const r of body.candles) {
+        pushClean(
+          parseTimestampLoose(r.time ?? r.timestamp ?? r.Date ?? r.date ?? r.datetime),
+          Number(r.open ?? r.Open ?? 0),
+          Number(r.high ?? r.High ?? 0),
+          Number(r.low ?? r.Low ?? 0),
+          Number(r.close ?? r.Close ?? 0),
+          Number(r.volume ?? r.Volume ?? r.tick_volume ?? 0)
+        );
+      }
+      return out;
+    }
+
+    const raw = String(body.rawText || '').trim();
+    if (!raw) return out;
+
+    // 1. JSON array
+    if (raw.startsWith('[')) {
+      try {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return parseUploadedCandles({ candles: arr });
+      } catch {}
+    }
+
+    // 2. JSONL (satu JSON object per baris)
+    if (raw.startsWith('{')) {
+      for (const line of raw.split(/\r?\n/)) {
+        const s = line.trim();
+        if (!s || !s.startsWith('{')) continue;
+        try {
+          const r = JSON.parse(s);
+          pushClean(
+            parseTimestampLoose(r.time ?? r.timestamp ?? r.Date ?? r.date ?? r.datetime),
+            Number(r.open ?? r.Open ?? 0),
+            Number(r.high ?? r.High ?? 0),
+            Number(r.low ?? r.Low ?? 0),
+            Number(r.close ?? r.Close ?? 0),
+            Number(r.volume ?? r.Volume ?? 0)
+          );
+        } catch {}
+      }
+      return out;
+    }
+
+    // 3. CSV / TSV (MT4/MT5, Dukascopy, Yahoo, TradingView)
+    const lines = raw.split(/\r?\n/);
+    for (const line of lines) {
+      const s = line.trim();
+      if (!s || /^(date|time|timestamp|<date>)/i.test(s)) continue;
+      const sep = s.includes('\t') ? '\t' : s.includes(';') ? ';' : ',';
+      const cols = s.split(sep).map((x) => x.trim().replace(/^"|"$/g, ''));
+      if (cols.length >= 6 && /^\d{4}[.-]\d{2}[.-]\d{2}$/.test(cols[0]) && /^\d{2}:\d{2}/.test(cols[1])) {
+        // MT4/MT5 split date + time columns: YYYY.MM.DD,HH:MM,O,H,L,C,V
+        pushClean(
+          parseTimestampLoose(`${cols[0]} ${cols[1]}`),
+          Number(cols[2]),
+          Number(cols[3]),
+          Number(cols[4]),
+          Number(cols[5]),
+          Number(cols[6] || 0)
+        );
+      } else if (cols.length >= 5) {
+        pushClean(
+          parseTimestampLoose(cols[0]),
+          Number(cols[1]),
+          Number(cols[2]),
+          Number(cols[3]),
+          Number(cols[4]),
+          Number(cols[5] || 0)
+        );
+      }
+    }
+    return out;
+  }
+
+  app.get('/api/v1/chart-db', async () => {
+    const pairs = db
+      .prepare('SELECT symbol, timeframe, source_label, bars_count, first_time, last_time, updated_at FROM internal_chart_meta ORDER BY bars_count DESC, symbol ASC')
+      .all();
+    return { success: true, pairs };
+  });
+
+  app.post('/api/v1/chart-db/import', async (req, reply) => {
+    const body = (req.body as Record<string, any>) || {};
+    const symbol = String(body.symbol || 'XAUUSD').toUpperCase().replace(/[^A-Z0-9._-]/g, '') || 'XAUUSD';
+    const timeframe = String(body.timeframe || '1h');
+    const sourceLabel = String(body.sourceLabel || 'Upload Database Chart').trim();
+    const parsed = parseUploadedCandles(body);
+
+    if (parsed.length === 0) {
+      return reply.code(400).send({
+        success: false,
+        error: 'Format data candle tidak dikenali atau kosong. Gunakan CSV/JSON/JSONL dengan kolom Date/Time, Open, High, Low, Close.',
+      });
+    }
+
+    const stmt = db.prepare(
+      `INSERT OR REPLACE INTO internal_charts (symbol, timeframe, time, open, high, low, close, volume, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    db.exec('BEGIN');
+    try {
+      for (const c of parsed) {
+        stmt.run(symbol, timeframe, c.time, c.open, c.high, c.low, c.close, Number(c.volume || 0), sourceLabel);
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const stat = recomputeInternalChartMeta(symbol, timeframe, sourceLabel);
+    return reply.code(201).send({
+      success: true,
+      symbol,
+      timeframe,
+      imported: parsed.length,
+      totalBars: stat.c,
+      firstTime: stat.mn,
+      lastTime: stat.mx,
+    });
+  });
+
+  app.post('/api/v1/chart-db/sync-internet', async (req, reply) => {
+    const body = (req.body as Record<string, any>) || {};
+    const symbol = String(body.symbol || 'XAUUSD').toUpperCase().replace(/[^A-Z0-9._-]/g, '') || 'XAUUSD';
+    const YAHOO_MAP: Record<string, string> = {
+      XAUUSD: 'GC=F',
+      XAGUSD: 'SI=F',
+      EURUSD: 'EURUSD=X',
+      GBPUSD: 'GBPUSD=X',
+      USDJPY: 'JPY=X',
+      AUDUSD: 'AUDUSD=X',
+      USDCAD: 'CAD=X',
+      BTCUSD: 'BTC-USD',
+      ETHUSD: 'ETH-USD',
+    };
+    const yTicker = YAHOO_MAP[symbol] || `${symbol}=X`;
+    try {
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yTicker)}?interval=1h&range=730d`;
+      const resp = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 TradingForge/4.0' } });
+      if (!resp.ok) {
+        return reply.code(502).send({ success: false, error: `Gagal mengunduh dari internet (${yTicker}: HTTP ${resp.status})` });
+      }
+      const data = (await resp.json()) as Record<string, any>;
+      const res = data?.chart?.result?.[0];
+      const tsArr: number[] = res?.timestamp || [];
+      const q = res?.indicators?.quote?.[0] || {};
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO internal_charts (symbol, timeframe, time, open, high, low, close, volume, source)
+         VALUES (?, '1h', ?, ?, ?, ?, ?, ?, ?)`
+      );
+      const sourceLabel = `Internet Sync (${yTicker} H1)`;
+      let synced = 0;
+      db.exec('BEGIN');
+      try {
+        for (let i = 0; i < tsArr.length; i++) {
+          const t = Number(tsArr[i]);
+          const o = Number(q.open?.[i]);
+          const h = Number(q.high?.[i]);
+          const l = Number(q.low?.[i]);
+          const c = Number(q.close?.[i]);
+          const v = Number(q.volume?.[i] || 0);
+          if (!t || !Number.isFinite(o) || !Number.isFinite(c) || o <= 0 || c <= 0) continue;
+          const hi = Math.max(Number.isFinite(h) ? h : o, o, c);
+          const lo = Math.min(Number.isFinite(l) ? l : o, o, c);
+          if (lo <= 0) continue;
+          stmt.run(symbol, t, Number(o.toFixed(4)), Number(hi.toFixed(4)), Number(lo.toFixed(4)), Number(c.toFixed(4)), v, sourceLabel);
+          synced++;
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+
+      const prevMeta = db
+        .prepare("SELECT source_label FROM internal_chart_meta WHERE symbol = ? AND timeframe = '1h'")
+        .get(symbol) as { source_label: string } | undefined;
+      const finalLabel = prevMeta?.source_label?.includes('2004') ? `${prevMeta.source_label} + Internet Sync` : sourceLabel;
+      const stat = recomputeInternalChartMeta(symbol, '1h', finalLabel);
+      return { success: true, symbol, ticker: yTicker, synced, totalBars: stat.c, firstTime: stat.mn, lastTime: stat.mx };
+    } catch (err) {
+      return reply.code(502).send({ success: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.delete('/api/v1/chart-db/:symbol', async (req) => {
+    const { symbol } = req.params as { symbol: string };
+    const sym = String(symbol || '').toUpperCase();
+    const removed = (db.prepare('SELECT COUNT(*) as c FROM internal_charts WHERE symbol = ?').get(sym) as { c: number }).c;
+    db.prepare('DELETE FROM internal_charts WHERE symbol = ?').run(sym);
+    db.prepare('DELETE FROM internal_chart_meta WHERE symbol = ?').run(sym);
+    return { success: true, symbol: sym, removed };
   });
 
   // Per-Account Trades (Journal) + Manual Add + Delete

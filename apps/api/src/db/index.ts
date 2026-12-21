@@ -253,9 +253,50 @@ export function initSchema(db: SqliteDB): void {
       value_json TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS internal_charts (
+      symbol TEXT NOT NULL,
+      timeframe TEXT NOT NULL DEFAULT '1h',
+      time INTEGER NOT NULL,
+      open REAL NOT NULL,
+      high REAL NOT NULL,
+      low REAL NOT NULL,
+      close REAL NOT NULL,
+      volume REAL NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'INTERNET_IMPORT',
+      PRIMARY KEY (symbol, timeframe, time)
+    );
+    CREATE INDEX IF NOT EXISTS idx_internal_charts_lookup ON internal_charts(symbol, timeframe, time DESC);
+
+    CREATE TABLE IF NOT EXISTS internal_chart_meta (
+      symbol TEXT NOT NULL,
+      timeframe TEXT NOT NULL DEFAULT '1h',
+      source_label TEXT NOT NULL DEFAULT '',
+      bars_count INTEGER NOT NULL DEFAULT 0,
+      first_time INTEGER NOT NULL DEFAULT 0,
+      last_time INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (symbol, timeframe)
+    );
   `);
 
+  // Safe migration: tambahkan kolom chart_source pada mt_accounts jika belum ada
+  const accCols = db.prepare("PRAGMA table_info('mt_accounts')").all() as Array<{ name: string }>;
+  if (!accCols.some((c) => c.name === 'chart_source')) {
+    db.exec("ALTER TABLE mt_accounts ADD COLUMN chart_source TEXT NOT NULL DEFAULT 'BROKER';");
+  }
+
   const now = Math.floor(Date.now() / 1000);
+
+  // Seed akun workspace internal (selalu siap dipakai backtest & open posisi meski 0 akun MT4/MT5 terkoneksi!)
+  db.prepare(
+    `INSERT OR IGNORE INTO mt_accounts
+     (id, label, platform, login, broker, server, currency, balance, equity, leverage, magic_number,
+      chart_symbol, timeframe, digits, bid, ask, execution_enabled, recovery_enabled, operation_mode,
+      status, positions_json, orders_json, last_heartbeat_at, created_at, chart_source)
+     VALUES ('acc_internal_sim', 'Mode Internal (Database Chart)', 'INTERNAL', 0, 'TradingForge Internal DB', 'Internal-History-H1', 'USD',
+             100000, 100000, 100, 777888, 'XAUUSD', '1h', 2, 0, 0, 1, 0, 'NORMAL', 'INTERNAL', '[]', '[]', 0, ?, 'DATABASE')`
+  ).run(now);
 
   // Seed default admin user if empty
   const userCount = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;

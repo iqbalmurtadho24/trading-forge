@@ -4,6 +4,9 @@
 const S = {
   page: 'chart',
   accounts: [],
+  internalAccount: null,
+  chartDbPairs: [],
+  chartBarLimit: 5000,
   activeAccountId: null,
   globalKillSwitch: false,
   patenRules: null,
@@ -68,6 +71,7 @@ const PAGE_META = {
   statistik: ['Dashboard Statistik', 'Performa Rule Paten H1 • Matriks Pips Kalender • Streaks'],
   tfhub: ['Traders Family Hub', 'Ringkasan Sinyal Paten XAUUSD H1 & Salin Parameter'],
   sop: ['Aturan Baku (SOP)', 'ForgeSNR Matrix Protocol™ — Terkunci Paten (Read-Only)'],
+  chartdb: ['Database Chart', 'Data History Pair H1 Internal (2004–2026) • Import CSV/JSON • Sync Internet'],
   koneksi: ['Koneksi & Akun', 'Multi-Akun MT4/MT5 • API Key & EA • Routing WA & Telegram'],
 };
 
@@ -101,7 +105,8 @@ function fmtPips(v, sign = true) {
 }
 
 function activeAcc() {
-  return S.accounts.find((a) => a.id === S.activeAccountId) || S.accounts[0] || null;
+  if (S.activeAccountId === 'acc_internal_sim') return S.internalAccount || null;
+  return S.accounts.find((a) => a.id === S.activeAccountId) || S.accounts[0] || S.internalAccount || null;
 }
 
 async function api(url, opts = {}) {
@@ -412,6 +417,8 @@ async function loadAccounts(silent = false) {
   const prevModes = new Map(S.accounts.map((a) => [a.id, a.operationMode]));
   const data = await api('/api/v1/accounts');
   S.accounts = data.accounts || [];
+  S.internalAccount = data.internalAccount || null;
+  S.chartDbPairs = data.chartDbPairs || [];
   S.globalKillSwitch = Boolean(data.globalKillSwitch);
   S.patenRules = data.patenRules || S.patenRules;
   S.session = data.session || S.session;
@@ -424,14 +431,21 @@ async function loadAccounts(silent = false) {
     }
   }
 
-  if (!S.activeAccountId || !S.accounts.some((a) => a.id === S.activeAccountId)) {
-    S.activeAccountId = S.accounts[0]?.id || null;
+  const validIds = new Set([...S.accounts.map((a) => a.id), ...(S.internalAccount ? [S.internalAccount.id] : [])]);
+  if (!S.activeAccountId || !validIds.has(S.activeAccountId)) {
+    S.activeAccountId = S.accounts[0]?.id || S.internalAccount?.id || null;
   }
 
   renderAccountStripAndSidebar();
-  if (!silent && S.accounts.length > 0 && S.notifs.length === 0) {
+  if (!silent && S.notifs.length === 0) {
     const a = activeAcc();
-    pushNotif(`${a.platform} #${a.login} (${a.status})`, `${a.candleCount} candle M30 • ${a.tradeCount} trade tersimpan di SQLite WAL.`, a.status === 'ONLINE' ? 'amber' : 'rose');
+    if (a) {
+      pushNotif(
+        a.isInternal ? 'Mode Database Chart Aktif' : `${a.platform} #${a.login} (${a.status})`,
+        `${Number(a.candleCount || 0).toLocaleString('id-ID')} candle H1 (${a.chartSource === 'DATABASE' ? 'Database Chart' : 'Broker'}) • ${a.tradeCount} trade tersimpan.`,
+        a.status === 'ONLINE' || a.isInternal ? 'amber' : 'rose'
+      );
+    }
   }
 }
 
@@ -466,6 +480,12 @@ function renderAccountStripAndSidebar() {
           </button>`;
         })
         .join('') +
+      (S.internalAccount
+        ? `<button type="button" onclick="selectAccount('acc_internal_sim')" title="Mode Database Chart Internal (Backtest & Open Posisi tanpa koneksi MT4/MT5)" class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border tf-border bg-[var(--surface)] text-xs cursor-pointer transition ${S.activeAccountId === 'acc_internal_sim' ? 'acct-pill-active' : 'hover:border-sky-500/50'}">
+            <span class="px-1.5 py-0.5 rounded font-mono-num text-[10px] font-bold bg-sky-500/20 text-sky-400">DB</span>
+            <span class="font-bold whitespace-nowrap">Internal Chart</span>
+          </button>`
+        : '') +
       `<button type="button" onclick="openAddAccountModal()" title="Tambah Akun MT4/MT5" class="shrink-0 w-7 h-7 rounded-xl border tf-border tf-surface-2 hover:border-amber-500 flex items-center justify-center text-xs font-bold cursor-pointer"><i class="bi bi-plus-lg"></i></button>`;
   }
 
@@ -511,6 +531,8 @@ function renderAccountStripAndSidebar() {
       const onCount = S.accounts.filter((x) => x.executionEnabled && !S.globalKillSwitch).length;
       sideMt.textContent = `${onCount}/${S.accounts.length} ON`;
     }
+    const sideDb = document.getElementById('side-chartdb-badge');
+    if (sideDb) sideDb.textContent = `${(S.chartDbPairs || []).length} Pair`;
   }
 }
 
@@ -622,6 +644,7 @@ async function renderCurrentPage() {
     else if (S.page === 'statistik') await renderStatistikPage(stage, acc);
     else if (S.page === 'tfhub') await renderTfHubPage(stage, acc);
     else if (S.page === 'sop') renderSopPage(stage);
+    else if (S.page === 'chartdb') await renderChartDbPage(stage);
     else if (S.page === 'koneksi') await renderKoneksiPage(stage, acc);
     else await renderChartPage(stage, acc);
   } catch (err) {
@@ -630,9 +653,34 @@ async function renderCurrentPage() {
 }
 
 /* ==================== PAGE 1: CHART & POSISI ==================== */
+window.switchAccountChartSource = async function (chartSource, symbol = '') {
+  const acc = activeAcc();
+  if (!acc) return;
+  try {
+    await api(`/api/v1/accounts/${acc.id}/chart-source`, {
+      method: 'PATCH',
+      body: { chartSource, symbol: symbol || acc.chartSymbol || 'XAUUSD' },
+    });
+    stopAllTimers();
+    S.btActive = false;
+    await loadAccounts(true);
+    toast(chartSource === 'DATABASE' ? `Menggunakan Database Chart (${symbol || acc.chartSymbol} H1).` : `Menggunakan Feed Broker (${acc.platform} #${acc.login}).`);
+    await renderCurrentPage();
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
+window.setChartBarLimit = async function (lim) {
+  S.chartBarLimit = Math.max(500, Math.min(200000, Number(lim) || 5000));
+  stopAllTimers();
+  S.btActive = false;
+  await renderCurrentPage();
+};
+
 async function renderChartPage(stage, acc) {
   const [chartRes, execRes] = await Promise.all([
-    api(`/api/v1/accounts/${acc.id}/chart?limit=5000`),
+    api(`/api/v1/accounts/${acc.id}/chart?limit=${S.chartBarLimit}`),
     api(`/api/v1/accounts/${acc.id}/execution`),
   ]);
   S.chartData = chartRes;
@@ -641,7 +689,8 @@ async function renderChartPage(stage, acc) {
 
   const candles = chartRes.candles || [];
   const lastCandle = candles[candles.length - 1];
-  const lastPrice = acc.bid > 0 ? acc.bid : (lastCandle ? Number(lastCandle.close) : 3620);
+  const isDbSource = chartRes.chartSource === 'DATABASE';
+  const lastPrice = !isDbSource && acc.bid > 0 ? acc.bid : (lastCandle ? Number(lastCandle.close) : 3620);
   const snr = chartRes.snrLevels || [];
   const nearestSup = snr.filter((l) => l.type === 'SUPPORT').sort((a, b) => Math.abs(lastPrice - a.price) - Math.abs(lastPrice - b.price))[0];
   const nearestRes = snr.filter((l) => l.type === 'RESISTANCE').sort((a, b) => Math.abs(lastPrice - a.price) - Math.abs(lastPrice - b.price))[0];
@@ -654,6 +703,7 @@ async function renderChartPage(stage, acc) {
 
   const isRecMode = acc.operationMode === 'SMART_RECOVERY';
   const extCount = acc.externalPositionsCount || 0;
+  const totalAvail = Number(chartRes.totalAvailableBars || candles.length);
 
   stage.innerHTML = `
     <!-- Mobile Quick Account Execution & Kill-Switch Bar -->
@@ -671,13 +721,30 @@ async function renderChartPage(stage, acc) {
       <div class="xl:col-span-8 tf-surface rounded-2xl p-3.5 sm:p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-heading font-bold text-sm">${esc(acc.chartSymbol || 'XAUUSD')}</span>
+            <span class="font-heading font-bold text-sm">${esc(chartRes.symbol || acc.chartSymbol || 'XAUUSD')}</span>
             <span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-400 text-[11px] font-mono-num font-bold">H1 (Baku)</span>
-            <span id="chart-snr-count" class="px-2 py-0.5 rounded-lg tf-surface-2 text-[11px] font-mono-num">${candles.length.toLocaleString('id-ID')} Bar • ${Math.min(6, snr.length)} Garis SNR</span>
-            ${isRecMode ? '<span class="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-extrabold">MODE SMART RECOVERY</span>' : '<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">MODE NORMAL</span>'}
+            <span id="chart-snr-count" class="px-2 py-0.5 rounded-lg tf-surface-2 text-[11px] font-mono-num">${candles.length.toLocaleString('id-ID')}${totalAvail > candles.length ? ' / ' + totalAvail.toLocaleString('id-ID') : ''} Bar • ${Math.min(6, snr.length)} Garis SNR</span>
+            <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${isDbSource ? 'bg-sky-500/20 text-sky-400' : 'bg-emerald-500/15 text-emerald-400'}">
+              <i class="bi ${isDbSource ? 'bi-database-fill' : 'bi-broadcast'} mr-1"></i>${isDbSource ? 'DATABASE CHART' : 'FEED BROKER'}
+            </span>
+            ${isRecMode ? '<span class="px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-extrabold">MODE SMART RECOVERY</span>' : ''}
           </div>
-          <div class="text-[11px] font-mono-num tf-text-muted">
-            ${esc(acc.platform)} #${esc(acc.login)} • ${esc(acc.server || acc.broker)}
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            ${!acc.isInternal ? `
+              <div class="inline-flex p-0.5 rounded-lg tf-surface-2 border tf-border">
+                <button type="button" onclick="switchAccountChartSource('BROKER')" class="px-2 py-0.5 rounded-md font-bold cursor-pointer ${!isDbSource ? 'bg-emerald-600 text-white' : 'tf-text-muted'}">Broker</button>
+                <button type="button" onclick="switchAccountChartSource('DATABASE')" class="px-2 py-0.5 rounded-md font-bold cursor-pointer ${isDbSource ? 'bg-sky-600 text-white' : 'tf-text-muted'}">DB Chart</button>
+              </div>
+            ` : ''}
+            ${isDbSource ? `
+              <select onchange="setChartBarLimit(this.value)" aria-label="Rentang bar Database Chart" class="px-2 py-1 rounded-lg tf-surface-2 border tf-border font-mono-num text-[11px] outline-none cursor-pointer">
+                <option value="3000" ${S.chartBarLimit === 3000 ? 'selected' : ''}>3.000 Bar</option>
+                <option value="5000" ${S.chartBarLimit === 5000 ? 'selected' : ''}>5.000 Bar</option>
+                <option value="15000" ${S.chartBarLimit === 15000 ? 'selected' : ''}>15.000 Bar (~2,5 Thn)</option>
+                <option value="35000" ${S.chartBarLimit === 35000 ? 'selected' : ''}>35.000 Bar (~6 Thn)</option>
+                <option value="200000" ${S.chartBarLimit >= 100000 ? 'selected' : ''}>Semua ${totalAvail.toLocaleString('id-ID')} Bar (2004–2026)</option>
+              </select>
+            ` : `<span class="font-mono-num tf-text-muted">${esc(acc.platform)} #${esc(acc.login)} • ${esc(acc.server || acc.broker)}</span>`}
           </div>
         </div>
 
@@ -2895,39 +2962,171 @@ function renderSopPage(stage) {
     </div>`;
 }
 
-/* ==================== PAGE 6: DATABASE MANAGER ==================== */
-async function renderDatasetPage(stage) {
-  const db = await api('/api/v1/database/stats');
-  S.dbStats = db;
+/* ==================== PAGE 6: DATABASE CHART (DATA HISTORY PAIR INTERNAL) ==================== */
+async function renderChartDbPage(stage) {
+  const res = await api('/api/v1/chart-db');
+  const pairs = res.pairs || [];
+  S.chartDbPairs = pairs;
+  const fmtDt = (ts) => (ts > 0 ? new Date(ts * 1000).toISOString().replace('T', ' ').slice(0, 16) : '-');
+
   stage.innerHTML = `
-    <div class="tf-surface rounded-2xl p-5 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="font-heading font-bold text-base">Database Manager — ${esc(db.engine)}</h2>
-          <p class="text-xs tf-text-muted">Independen dari Apache/PHP/MySQL Laragon. File SQLite WAL persisten di folder <code>data/trading-forge.sqlite</code>.</p>
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+      <!-- DAFTAR PAIR TERSIMPAN DI DATABASE CHART -->
+      <div class="lg:col-span-8 tf-surface rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-heading font-bold text-base flex items-center gap-2"><i class="bi bi-database-fill text-sky-400"></i><span>Database Chart Internal (H1)</span></h2>
+            <p class="tf-text-muted mt-0.5">Data history pair yang diimpor dari internet / file CSV-JSON tersimpan permanen di sini. <strong>Tidak ikut terhapus</strong> saat akun MT4/MT5 dihapus, dan tetap bisa dipakai untuk Backtest maupun Open Posisi meski tanpa koneksi broker.</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-xl bg-sky-500/15 text-sky-400 font-mono-num font-bold">${pairs.length} Pair Aktif</span>
         </div>
-        <span class="px-3 py-1 rounded-xl bg-emerald-500/15 text-emerald-400 text-xs font-bold">WAL Mode Aktif</span>
+
+        ${pairs.length === 0 ? `
+          <div class="p-6 rounded-xl tf-surface-2 text-center tf-text-muted">Belum ada data history pair di Database Chart. Unggah file CSV/JSON atau klik <strong>Tarik Data Internet</strong> di panel sebelah.</div>
+        ` : `
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono-num">
+              <thead class="border-b tf-border tf-text-muted font-sans">
+                <tr>
+                  <th class="py-2 pr-3">Pair</th>
+                  <th class="py-2 pr-3">TF</th>
+                  <th class="py-2 pr-3 text-right">Total Bar</th>
+                  <th class="py-2 pr-3">Rentang History (UTC)</th>
+                  <th class="py-2 pr-3 font-sans">Sumber</th>
+                  <th class="py-2 text-right font-sans">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y tf-border">
+                ${pairs.map((p) => `<tr>
+                  <td class="py-2.5 pr-3 font-bold text-amber-400">${esc(p.symbol)}</td>
+                  <td class="py-2.5 pr-3">H1</td>
+                  <td class="py-2.5 pr-3 text-right font-bold text-emerald-400">${Number(p.bars_count || 0).toLocaleString('id-ID')}</td>
+                  <td class="py-2.5 pr-3 text-[11px] whitespace-nowrap">${fmtDt(p.first_time)} → ${fmtDt(p.last_time)}</td>
+                  <td class="py-2.5 pr-3 font-sans text-[11px] tf-text-muted max-w-[160px] truncate" title="${esc(p.source_label)}">${esc(p.source_label || 'Internal DB')}</td>
+                  <td class="py-2.5 text-right whitespace-nowrap font-sans">
+                    <div class="inline-flex items-center gap-1">
+                      <button type="button" onclick="useChartDbPair('${esc(p.symbol)}')" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"><i class="bi bi-graph-up-arrow mr-1"></i>Buka Chart</button>
+                      <button type="button" onclick="syncChartDbInternet('${esc(p.symbol)}')" title="Perbarui candle terbaru dari internet" class="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 text-[11px] font-bold cursor-pointer"><i class="bi bi-cloud-download"></i></button>
+                      <button type="button" onclick="deleteChartDbPair('${esc(p.symbol)}')" title="Hapus pair dari Database Chart" class="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-[11px] font-bold cursor-pointer"><i class="bi bi-trash"></i></button>
+                    </div>
+                  </td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
       </div>
 
-      <div class="overflow-x-auto">
-        <table class="w-full text-xs text-left font-mono-num">
-          <thead class="border-b tf-border tf-text-muted font-sans">
-            <tr><th class="py-2 pr-3">Akun</th><th class="py-2 pr-3">Platform</th><th class="py-2 pr-3">Symbol / TF</th><th class="py-2 pr-3 text-right">Candle M30</th><th class="py-2 pr-3 text-right">Trade Jurnal</th><th class="py-2 text-right">Sinyal Queue</th></tr>
-          </thead>
-          <tbody class="divide-y tf-border">
-            ${(db.perAccount || []).map((a) => `<tr>
-              <td class="py-2.5 pr-3 font-sans font-bold">${esc(a.label)} <span class="font-mono-num tf-text-muted">#${esc(a.login)}</span></td>
-              <td class="py-2.5 pr-3">${esc(a.platform)}</td>
-              <td class="py-2.5 pr-3">${esc(a.chart_symbol || 'XAUUSD')} • M30</td>
-              <td class="py-2.5 pr-3 text-right font-bold text-sky-400">${Number(a.candles).toLocaleString('id-ID')}</td>
-              <td class="py-2.5 pr-3 text-right font-bold text-emerald-400">${Number(a.trades).toLocaleString('id-ID')}</td>
-              <td class="py-2.5 text-right">${Number(a.signals).toLocaleString('id-ID')}</td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
+      <!-- IMPORT FILE CSV/JSON & SYNC INTERNET -->
+      <div class="lg:col-span-4 space-y-4">
+        <div class="tf-surface rounded-2xl p-4 space-y-3">
+          <h3 class="font-heading font-bold text-sm flex items-center gap-1.5"><i class="bi bi-cloud-arrow-down-fill text-emerald-400"></i><span>Tarik Data H1 dari Internet</span></h3>
+          <p class="tf-text-muted text-[11px]">Ambil data candle H1 valid langsung dari feed market internet untuk pair pilihan lalu simpan ke Database Chart.</p>
+          <div class="flex gap-2">
+            <select id="cdb-sync-sym" class="flex-1 px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none">
+              <option value="XAUUSD">XAUUSD (Gold Spot)</option>
+              <option value="EURUSD">EURUSD</option>
+              <option value="GBPUSD">GBPUSD</option>
+              <option value="USDJPY">USDJPY</option>
+              <option value="BTCUSD">BTCUSD</option>
+              <option value="XAGUSD">XAGUSD (Silver)</option>
+            </select>
+            <button type="button" id="btn-cdb-sync" onclick="syncChartDbInternet(document.getElementById('cdb-sync-sym').value)" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer whitespace-nowrap">
+              <i class="bi bi-download mr-1"></i>Tarik H1
+            </button>
+          </div>
+        </div>
+
+        <div class="tf-surface rounded-2xl p-4 space-y-3">
+          <h3 class="font-heading font-bold text-sm flex items-center gap-1.5"><i class="bi bi-upload text-amber-400"></i><span>Upload File History (CSV / JSON / JSONL)</span></h3>
+          <form onsubmit="submitChartDbUpload(event)" class="space-y-2.5">
+            <div>
+              <label class="block font-bold mb-1">Kode Pair</label>
+              <input id="cdb-up-sym" type="text" required value="XAUUSD" placeholder="XAUUSD, EURUSD, ..." class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold uppercase outline-none">
+            </div>
+            <div>
+              <label class="block font-bold mb-1">Label Sumber (Opsional)</label>
+              <input id="cdb-up-src" type="text" placeholder="mis. Dukascopy H1 / HistData / MT5 CSV" class="w-full px-3 py-2 rounded-xl tf-surface-2 outline-none">
+            </div>
+            <div>
+              <label class="block font-bold mb-1">Pilih File (.csv, .json, .jsonl)</label>
+              <input id="cdb-up-file" type="file" accept=".csv,.json,.jsonl,.txt" required class="w-full px-2.5 py-2 rounded-xl tf-surface-2 text-[11px] cursor-pointer">
+            </div>
+            <button type="submit" id="btn-cdb-upload" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-heading font-bold cursor-pointer">
+              <i class="bi bi-database-add mr-1"></i>Import ke Database Chart
+            </button>
+          </form>
+        </div>
       </div>
     </div>`;
 }
+
+window.useChartDbPair = async function (symbol) {
+  const acc = activeAcc();
+  if (!acc) return;
+  try {
+    await api(`/api/v1/accounts/${acc.id}/chart-source`, {
+      method: 'PATCH',
+      body: { chartSource: 'DATABASE', symbol },
+    });
+    await loadAccounts(true);
+    toast(`Chart dialihkan ke Database Chart ${symbol} H1.`);
+    await openPage('chart');
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
+window.syncChartDbInternet = async function (symbol) {
+  const btn = document.getElementById('btn-cdb-sync');
+  if (btn) { btn.disabled = true; btn.textContent = 'Mengunduh...'; }
+  try {
+    const res = await api('/api/v1/chart-db/sync-internet', { method: 'POST', body: { symbol } });
+    await loadAccounts(true);
+    toast(`Berhasil! ${res.synced.toLocaleString('id-ID')} bar H1 ${res.symbol} disinkronkan (Total: ${res.totalBars.toLocaleString('id-ID')} bar).`);
+    await renderCurrentPage();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-download mr-1"></i>Tarik H1'; }
+  }
+};
+
+window.submitChartDbUpload = async function (e) {
+  e.preventDefault();
+  const sym = (document.getElementById('cdb-up-sym')?.value || 'XAUUSD').trim().toUpperCase();
+  const src = (document.getElementById('cdb-up-src')?.value || '').trim() || `Upload Manual ${sym} H1`;
+  const fileInput = document.getElementById('cdb-up-file');
+  const file = fileInput?.files?.[0];
+  if (!file) return toast('Pilih file CSV/JSON/JSONL terlebih dahulu.', true);
+  const btn = document.getElementById('btn-cdb-upload');
+  if (btn) { btn.disabled = true; btn.textContent = 'Mengimpor...'; }
+  try {
+    const rawText = await file.text();
+    const res = await api('/api/v1/chart-db/import', {
+      method: 'POST',
+      body: { symbol: sym, timeframe: '1h', sourceLabel: src, rawText },
+    });
+    await loadAccounts(true);
+    toast(`Import sukses! ${res.imported.toLocaleString('id-ID')} bar ${res.symbol} H1 masuk Database Chart (Total: ${res.totalBars.toLocaleString('id-ID')}).`);
+    await renderCurrentPage();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-database-add mr-1"></i>Import ke Database Chart'; }
+  }
+};
+
+window.deleteChartDbPair = async function (symbol) {
+  try {
+    const res = await api(`/api/v1/chart-db/${encodeURIComponent(symbol)}`, { method: 'DELETE' });
+    await loadAccounts(true);
+    toast(`Database Chart ${symbol} dihapus (${Number(res.removed || 0).toLocaleString('id-ID')} bar).`);
+    await renderCurrentPage();
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
 
 /* ==================== PAGE 7: KONEKSI & AKUN (API Key + WA/TG Routing + Profil) ==================== */
 async function renderKoneksiPage(stage, acc) {
@@ -2986,7 +3185,7 @@ async function renderKoneksiPage(stage, acc) {
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
                 <button type="button" onclick="toggleAccountExecution('${esc(a.id)}', ${!a.executionEnabled})" class="px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${a.executionEnabled ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}">${a.executionEnabled ? 'ON' : 'OFF'}</button>
-                ${S.accounts.length > 1 ? `<button type="button" onclick="deleteAccount('${esc(a.id)}')" class="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15 cursor-pointer" title="Hapus Akun"><i class="bi bi-trash"></i></button>` : ''}
+                <button type="button" onclick="deleteAccount('${esc(a.id)}')" class="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15 cursor-pointer" title="Hapus Akun & Bersihkan Data Chart Broker"><i class="bi bi-trash"></i></button>
               </div>
             </div>`).join('')}
           </div>
@@ -3110,9 +3309,9 @@ window.rotateAccountKey = async function (accId) {
 
 window.deleteAccount = async function (accId) {
   try {
-    await api(`/api/v1/accounts/${accId}`, { method: 'DELETE' });
+    const res = await api(`/api/v1/accounts/${accId}`, { method: 'DELETE' });
     await loadAccounts(true);
-    toast('Akun dihapus.');
+    toast(`Akun & ${Number(res.deletedBrokerCandles || 0).toLocaleString('id-ID')} candle broker dibersihkan total (Database Chart internal tetap aman).`);
     renderCurrentPage();
   } catch (err) {
     toast(err.message, true);

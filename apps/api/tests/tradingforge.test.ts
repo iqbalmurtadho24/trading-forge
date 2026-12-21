@@ -428,14 +428,65 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     const trAfterReset = await app.inject({ method: 'GET', url: `/api/v1/accounts/${mt5Id}/trades` });
     expect(trAfterReset.json().count).toBe(0);
 
+    // 11. Database Chart import + Clean Account Deletion (wipes broker_charts, preserves internal_charts & offline trading!)
+    const dbImportRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/chart-db/import',
+      payload: {
+        symbol: 'XAUUSD',
+        timeframe: '1h',
+        sourceLabel: 'Test Historical XAUUSD H1',
+        rawText: [
+          'Date,Open,High,Low,Close,Volume',
+          '2004.06.11 07:00,384.00,384.30,383.30,383.80,44',
+          '2004.06.11 08:00,383.80,384.50,383.10,384.10,52',
+          '2004.06.11 09:00,384.10,385.00,383.90,384.70,61',
+        ].join('\n'),
+      },
+    });
+    expect(dbImportRes.statusCode).toBe(201);
+    expect(dbImportRes.json().totalBars).toBe(3);
+
+    // Sync broker candles onto MT4 account, then delete MT4 -> broker_charts MUST be 0, internal_charts MUST remain 3!
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/ea/candles',
+      payload: {
+        apiKey: mt4Key,
+        symbol: 'XAUUSD',
+        timeframe: '1h',
+        candles: [{ time: 1760000000, open: 3600, high: 3610, low: 3595, close: 3605, volume: 100 }],
+      },
+    });
+    const delMt4 = await app.inject({ method: 'DELETE', url: `/api/v1/accounts/${mt4Acc.id}` });
+    expect(delMt4.statusCode).toBe(200);
+    expect(delMt4.json().deletedBrokerCandles).toBe(1);
+    const orphanBrokerBars = (db.prepare('SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ?').get(mt4Acc.id) as { c: number }).c;
+    expect(orphanBrokerBars).toBe(0);
+
+    // Internal Database Chart workspace works seamlessly even without any broker account!
+    const intChart = await app.inject({ method: 'GET', url: '/api/v1/accounts/acc_internal_sim/chart?limit=100' });
+    expect(intChart.statusCode).toBe(200);
+    expect(intChart.json().chartSource).toBe('DATABASE');
+    expect(intChart.json().candles).toHaveLength(3);
+
+    const intOrder = await app.inject({
+      method: 'POST',
+      url: '/api/v1/accounts/acc_internal_sim/signals',
+      payload: { orderType: 'BUY_LIMIT', entryPrice: 384.0, stopLoss: 374.0, takeProfit: 404.0, lot: 2.0, signalTime: validUtcTs },
+    });
+    expect(intOrder.statusCode).toBe(201);
+
     await app.close();
     db.close();
 
-    // 10. Restart Persistence Verification (reopen SQLite file from disk)
+    // 12. Restart Persistence Verification (reopen SQLite file from disk)
     const dbReopened = getDb(dbPath);
     const appReopened = await buildServer({ db: dbReopened, enableCron: false });
     const accsAfter = await appReopened.inject({ method: 'GET', url: '/api/v1/accounts' });
-    expect(accsAfter.json().accounts).toHaveLength(2);
+    expect(accsAfter.json().accounts).toHaveLength(1);
+    expect(accsAfter.json().internalAccount).toBeTruthy();
+    expect(accsAfter.json().chartDbPairs).toHaveLength(1);
     expect(hashApiKey(legacyKey)).toHaveLength(64);
     await appReopened.close();
     dbReopened.close();

@@ -144,6 +144,10 @@
         <div>
           <div class="px-3 pb-1.5 text-[10px] font-bold tracking-widest tf-text-muted">SISTEM</div>
           <div class="space-y-1">
+            <button type="button" onclick="openPage('chartdb')" data-nav="chartdb" class="side-nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
+              <i class="bi bi-database-fill text-sm"></i><span class="truncate">Database Chart</span>
+              <span id="side-chartdb-badge" class="ml-auto px-1.5 py-0.5 rounded-md text-[9px] font-mono-num font-bold bg-sky-500/20 text-sky-400">0</span>
+            </button>
             <button type="button" onclick="openPage('koneksi')" data-nav="koneksi" class="side-nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
               <i class="bi bi-hdd-network-fill text-sm"></i><span class="truncate">Koneksi &amp; Akun</span>
               <span id="side-mt-badge" class="ml-auto px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-emerald-500/20 text-emerald-400">0/0</span>
@@ -291,6 +295,7 @@
           <button type="button" onclick="drawerGo('statistik')" data-drawer-label="dashboard statistik kpi matriks" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-sky-400 bg-sky-500/15"><i class="bi bi-pie-chart-fill text-lg"></i></span><span class="text-xs font-bold">Statistik</span></button>
           <button type="button" onclick="drawerGo('tfhub')" data-drawer-label="traders family hub sinyal" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-purple-400 bg-purple-500/15"><i class="bi bi-broadcast text-lg"></i></span><span class="text-xs font-bold">TF Hub</span></button>
           <button type="button" onclick="drawerGo('sop')" data-drawer-label="aturan baku sop paten" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-teal-400 bg-teal-500/15"><i class="bi bi-shield-check text-lg"></i></span><span class="text-xs font-bold">Aturan</span></button>
+          <button type="button" onclick="drawerGo('chartdb')" data-drawer-label="database chart history pair csv xauusd" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-sky-400 bg-sky-500/15"><i class="bi bi-database-fill text-lg"></i></span><span class="text-xs font-bold">DB Chart</span></button>
           <button type="button" onclick="drawerGo('koneksi')" data-drawer-label="koneksi akun mt4 mt5 api key wa telegram notifikasi" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-rose-400 bg-rose-500/15"><i class="bi bi-hdd-network-fill text-lg"></i></span><span class="text-xs font-bold">Koneksi</span></button>
           <button type="button" onclick="closeAppMobileDrawer(); openAddAccountModal()" data-drawer-label="tambah akun mt4 mt5 baru" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-amber-500 bg-amber-500/15"><i class="bi bi-plus-circle-fill text-lg"></i></span><span class="text-xs font-bold">+ Akun</span></button>
           <button type="button" onclick="toggleTheme()" data-drawer-label="tema gelap terang" class="p-3 rounded-2xl tf-surface-2 flex flex-col items-center gap-1.5 cursor-pointer"><span class="w-10 h-10 rounded-xl flex items-center justify-center text-amber-400 bg-amber-500/15"><i data-theme-icon class="bi bi-sun-fill text-lg"></i></span><span data-theme-label class="text-xs font-bold">Tema</span></button>
@@ -437,7 +442,7 @@
   </div>
 
   <script src="/app-mobile.js?v=5.0"></script>
-  <script src="/snr-backtest-engine.js?v=5.7"></script>
-  <script src="/app.js?v=5.7"></script>
+  <script src="/snr-backtest-engine.js?v=5.8"></script>
+  <script src="/app.js?v=5.8"></script>
 </body>
 </html>
