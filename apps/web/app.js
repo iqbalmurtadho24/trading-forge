@@ -868,8 +868,9 @@ async function renderChartPage(stage, acc) {
           <div class="flex justify-between"><span class="tf-text-muted">Margin Used 2% → Lot</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">${fmtUsd((acc.equity || acc.balance || 0) * 0.02)} → ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Support S1 Terdekat</span><span class="font-mono-num font-bold text-emerald-400">${nearestSup ? nearestSup.price.toFixed(2) : '-'}</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Resistance R1 Terdekat</span><span class="font-mono-num font-bold text-rose-400">${nearestRes ? nearestRes.price.toFixed(2) : '-'}</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (Dinamis)</span><span class="font-bold text-sky-400">EMA200 • Konfirmasi • Cooldown 48J</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">SL / TP &amp; Daily Range</span><span class="font-bold text-emerald-400">SNR + ADR14 • RR ≥ 1:1 (Max $50 / 500p)</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (F6-B)</span><span class="font-bold text-sky-400">EMA 20/50/200 + Slope • RSI14 • Strong Close ≥65%</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">SL / TP &amp; Daily Range</span><span class="font-bold text-emerald-400">SNR + ADR14 • RR 1:1–1.35 (Max $50 / 500p)</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Filter Waktu &amp; Cooldown</span><span class="font-bold text-amber-400">Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Sinkron Live = Backtest</span><span class="font-bold text-amber-400">100% Identik (Candle H1 Tutup • C+1)</span></div>
         </div>
       </div>
@@ -1716,16 +1717,15 @@ function ensureSnrTracker(allCandles) {
 }
 
 /**
- * stepBacktestEngine — 100% REAL LIVE PARITY OPSI E3 (IDENTIK BIT-FOR-BIT DENGAN BACKEND liveStrategyRunner.ts!)
+ * stepBacktestEngine — 100% REAL LIVE PARITY OPSI F6-B (IDENTIK BIT-FOR-BIT DENGAN BACKEND liveStrategyRunner.ts!)
  * - Zero Look-Ahead: Order dipasang setelah candle H1 tutup (C), baru bisa terjemput di candle C+1 dst.
- * - Filter Tren EMA 200: BUY LIMIT hanya jika Close > EMA200, SELL LIMIT hanya jika Close < EMA200.
- * - Konfirmasi Candlestick di SNR: Rejection >= 35% / Pin Bar / Engulfing / RBS-SBR Retest.
- * - Cooldown SL 48 Jam: Tidak re-entry pada level SNR yang baru kena SL (radius max($5, 2x ATR14)).
- * - SL Adaptif 2.5x ATR(14) (15p..250p) + Fixed TP RR 1:1.0 (NOL intervensi saat running!).
- * - Skip Pasang Order Baru pada News Overlap 12:00-15:59 UTC (19:00-22:59 WIB).
+ * - Momentum Tren EMA 20/50/200 + Slope (EMA200 24H & EMA50 12H) + RSI(14) Searah (50..80 BUY / 20..50 SELL).
+ * - Candle Searah Tren + Strong Close >= 65% + Konfirmasi Candlestick di SNR (Rejection / Pin Bar / Engulfing / RBS-SBR).
+ * - Skip Jumat (UTC) & Skip News Overlap 12:00-15:59 UTC (19:00-22:59 WIB) + Cooldown SL 48 Jam.
+ * - SL & TP Dinamis SNR + ADR-14 (RR 1:1.00 .. 1:1.55, Plafon TP & SL <= $50 / 500p, NOL intervensi saat running!).
  */
 function stepBacktestEngine(allCandles, endIdx) {
-  if (!window.TFEngine || !allCandles || endIdx < 20) return;
+  if (!window.TFEngine || !allCandles || endIdx < 25) return;
   const candle = allCandles[endIdx - 1];
   const prevCandle = allCandles[endIdx - 2];
 
@@ -1753,33 +1753,45 @@ function stepBacktestEngine(allCandles, endIdx) {
     S.btActiveOrders = nextActive;
   }
 
-  // 2. Cek kuota arah & jendela News Overlap SEBELUM menghitung SNR (hemat CPU pada 130k bar!)
+  // 2. Cek kuota arah, Jumat & jendela News Overlap SEBELUM menghitung SNR (hemat CPU pada 130k bar!)
   const hasBuy = S.btActiveOrders.some((o) => o.type === 'BUY');
   const hasSell = S.btActiveOrders.some((o) => o.type === 'SELL');
   let activeCount = S.btActiveOrders.length;
   const isFinalBar = endIdx >= allCandles.length;
-  const utcHour = new Date(Number(candle.time) * 1000).getUTCHours();
-  const inNewsWindow = utcHour >= 12 && utcHour <= 15;
+  const dt = new Date(Number(candle.time) * 1000);
+  const utcHour = dt.getUTCHours();
+  const utcDay = dt.getUTCDay();
+  const blockedTime = (utcHour >= 12 && utcHour <= 15) || utcDay === 5;
 
-  if ((activeCount >= 2 || inNewsWindow) && !isFinalBar) return;
+  if ((activeCount >= 2 || blockedTime) && !isFinalBar) return;
 
-  // 3. Hitung SNR dinamis + EMA200 + ATR14 via precomputed tracker
+  // 3. Hitung SNR dinamis + EMA200/50/20 + RSI14 + ATR14 + ADR14 via precomputed tracker
   const tracker = ensureSnrTracker(allCandles);
   const dynamicSnr = tracker ? tracker.getLevelsAt(endIdx) : window.TFEngine.calculateSNRLevels(allCandles.slice(0, endIdx));
   S.btDynamicSnr = dynamicSnr;
 
-  if (activeCount >= 2 || inNewsWindow || dynamicSnr.length === 0) return;
+  if (activeCount >= 2 || blockedTime || dynamicSnr.length === 0) return;
 
   const ema200Val = tracker ? tracker.getEma200At(endIdx) : Number(candle.close);
+  const ema200Prev24 = tracker ? tracker.getEma200Prev24At(endIdx) : Number(candle.close);
+  const ema50Val = tracker ? tracker.getEma50At(endIdx) : Number(candle.close);
+  const ema50Prev12 = tracker ? tracker.getEma50Prev12At(endIdx) : Number(candle.close);
+  const ema20Val = tracker ? tracker.getEma20At(endIdx) : Number(candle.close);
+  const rsi14Val = tracker ? tracker.getRsi14At(endIdx) : 50;
   const atr14Val = tracker ? tracker.getAtr14At(endIdx) : 2.5;
   const adr14Val = tracker ? tracker.getAdr14At(endIdx) : 15.0;
 
-  // 4. Evaluasi Sinyal Dinamis SNR + Daily Range ADR-14 (100% identik dengan backend Live Auto-Entry!)
+  // 4. Evaluasi Sinyal Opsi F6-B (100% identik dengan backend Live Auto-Entry!)
   const setups = window.TFEngine.evaluateOpsiE3OnClosedCandle({
     candle,
     prevCandle,
     snrLevels: dynamicSnr,
     ema200Val,
+    ema200Prev24,
+    ema50Val,
+    ema50Prev12,
+    ema20Val,
+    rsi14Val,
     atr14Val,
     adr14Val,
     hasBuy,
@@ -2656,7 +2668,7 @@ async function renderStatistikPage(stage, acc) {
           <i class="bi bi-lock-fill text-amber-400"></i>
           <span>Dashboard Statistik Lengkap (${esc(acc.platform)} #${esc(acc.login)})</span>
         </div>
-        <div class="tf-text-muted">Rule Paten Dinamis (100% Sinkron Live = Backtest): LIMIT ONLY • H1 • EMA200 + Konfirmasi SNR • SL &amp; TP Dinamis SNR/ADR-14 (RR ≥ 1:1, Max $50/500p) • Cooldown SL 48J • Skip 12–15 UTC • Margin Used 2% (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
+        <div class="tf-text-muted">Rule Paten F6-B (100% Sinkron Live = Backtest): LIMIT ONLY • H1 • EMA 20/50/200 + Slope • RSI(14) 55–78 / 22–45 • Candle Searah Strong Close ≥65% + SNR • SL/TP Dinamis ADR-14 (RR 1:1–1.35, Max $50/500p) • Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J • Margin Used 2% (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="openPage('sop')" class="px-3 py-1.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Aturan Baku →</button>
@@ -3041,39 +3053,40 @@ function renderSopPage(stage) {
     <div class="tf-surface rounded-2xl p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — Aturan Baku Dinamis (SNR + Daily Range • 100% Live = Backtest)</h2>
+          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — SOP Paten F6-B (Momentum SNR + Daily Range • 100% Live = Backtest)</h2>
           <p class="text-xs tf-text-muted mt-0.5">Seluruh parameter terkunci permanen &amp; otomatis beradaptasi terhadap garis SNR serta Daily Range (ADR 14 hari) tiap era — dijalankan identik bit-for-bit pada Visual Backtest H1 maupun Auto-Entry Live MT4/MT5.</p>
         </div>
-        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>Dinamis SNR + ADR14</span>
+        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>SOP Paten F6-B</span>
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Pair &amp; Timeframe</div><div class="font-heading font-bold text-sm mt-1">XAUUSD • H1 Baku (Candle Tutup)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 1 BUY &amp; 1 SELL)</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Filter Tren &amp; Konfirmasi</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 200 + Rejection / PinBar / Engulfing</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL &amp; TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">SNR + ADR14 • RR ≥ 1:1 (Max $50 / 500p)</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Cooldown &amp; Risk Lot</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Cooldown SL 48J • Margin Used 2%</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Eksekusi Posisi Running</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Fixed TP/SL • Tanpa Intervensi</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Alignment Tren &amp; Momentum</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50/200 + Slope • RSI(14)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfirmasi Candle di SNR</div><div class="font-heading font-bold text-sm mt-1 text-cyan-400">Candle Searah • Strong Close ≥ 65%</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL &amp; TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">SNR + ADR14 • RR 1:1–1.35 (Max $50)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Eksekusi &amp; Proteksi Risiko</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Fixed TP/SL • Cooldown 48J • Margin 2%</div></div>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2 border border-sky-500/25">
-          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry Dinamis (100% Real Live = Backtest)</div>
+          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry SOP F6-B (100% Real Live = Backtest)</div>
           <ul class="space-y-1.5 tf-text-muted list-disc pl-4">
-            <li><strong class="text-slate-200">Filter Tren EMA 200:</strong> <span class="text-emerald-400">BUY LIMIT</span> hanya saat candle H1 tutup <strong>di atas EMA 200</strong>; <span class="text-rose-400">SELL LIMIT</span> hanya saat candle H1 tutup <strong>di bawah EMA 200</strong>.</li>
-            <li><strong class="text-slate-200">Adaptif Daily Range (ADR 14 Hari):</strong> Toleransi sentuh SNR, radius cooldown SL, serta lebar SL/TP otomatis menyesuaikan Daily Range era berjalan (mulai $6/hari di 2004 hingga $100/hari di 2026) — bukan angka pip mati lintas tahun.</li>
-            <li><strong class="text-slate-200">SL &amp; TP Dinamis Mengikuti Garis SNR (R:R Tidak Flat):</strong> SL dipasang di garis SNR pelindung/ADR dan TP diarahkan ke garis SNR lawan dengan syarat mutlak <strong>R:R ≥ 1:1</strong>, dan baik TP maupun SL <strong>tidak pernah melebihi $50.00 (500 pips / 50 poin XAUUSD)</strong>.</li>
-            <li><strong class="text-slate-200">Cooldown SL 48 Jam:</strong> Menahan re-entry pada level SNR yang baru terkena SL selama 48 jam agar tidak terkena SL berulang di level jebol.</li>
-            <li><strong class="text-slate-200">Jeda News Overlap (12:00–15:59 UTC / 19:00–22:59 WIB) &amp; Tanpa Intervensi Saat Running:</strong> Begitu order terjemput (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
+            <li><strong class="text-slate-200">Triple EMA &amp; Slope Searah:</strong> <span class="text-emerald-400">BUY LIMIT</span> wajib <strong>Close &gt; EMA 20, EMA 50, EMA 200</strong> dengan kemiringan naik (<em>EMA200 &gt; 24 bar lalu</em> &amp; <em>EMA50 &gt; 12 bar lalu</em>). <span class="text-rose-400">SELL LIMIT</span> kebalikannya.</li>
+            <li><strong class="text-slate-200">RSI(14) Momentum Searah:</strong> <span class="text-emerald-400">BUY</span> saat <strong>RSI 55–78</strong>; <span class="text-rose-400">SELL</span> saat <strong>RSI 22–45</strong> agar hanya masuk saat dorongan harga benar-benar kuat searah tren (menghindari pasar datar &amp; jenuh ekstrem).</li>
+            <li><strong class="text-slate-200">Candle Searah + Strong Close ≥ 65% di SNR:</strong> Candle konfirmasi H1 wajib searah order (Bullish untuk BUY / Bearish untuk SELL), ditutup kuat di <strong>≥ 65%</strong> rentang candle, dan menyentuh level SNR dengan Rejection / Pin Bar / Engulfing / RBS-SBR Retest.</li>
+            <li><strong class="text-slate-200">SL &amp; TP Dinamis SNR + Daily Range (ADR-14):</strong> RR <strong>tidak flat</strong> (dinamis <strong>1:1.00 s/d 1:1.35</strong> mengikuti jarak SNR &amp; ADR 14 hari selesai tiap era), dengan plafon mutlak TP &amp; SL <strong>≤ $50.00 (500 pips / 50 poin)</strong>.</li>
+            <li><strong class="text-slate-200">Cooldown SL 48 Jam &amp; Tanpa Intervensi Running:</strong> Tahan re-entry 48 jam di zona SNR yang baru kena SL; begitu order aktif (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
           </ul>
         </div>
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2">
-          <div class="font-heading font-bold text-sm text-amber-400"><i class="bi bi-funnel-fill mr-1"></i>Filter Outcome-Blind &amp; Jam Sesi XAUUSD (WIB)</div>
+          <div class="font-heading font-bold text-sm text-amber-400"><i class="bi bi-funnel-fill mr-1"></i>Filter Waktu, Hari &amp; Validasi Outcome-Blind</div>
           <ul class="space-y-1.5 tf-text-muted list-disc pl-4">
-            <li><strong class="text-slate-200">Anti Greedy Tight SL &amp; Max RR 1:3:</strong> Tolak SL &lt; 50p dengan RR &gt; 1:2 dan tolak RR &gt; 1:3; evaluasi wajib <em>Zero Look-Ahead</em> &amp; <em>SL-first tie-break</em>.</li>
-            <li><strong class="text-slate-200">Anti Stale Limit (24 Jam):</strong> Pending order yang belum tersentuh otomatis dibatalkan setelah 24 jam.</li>
-            <li><strong class="text-emerald-400">Jam Aktif Pasang Limit (WIB):</strong> Sesi Asia (07:00–13:59), Sesi London Awal (14:00–18:59), dan Sesi NY Sore / Late NY (23:00–06:59 WIB).</li>
-            <li><strong class="text-rose-400">Jam Jeda Pasang Limit (WIB):</strong> 19:00–22:59 WIB (12:00–15:59 UTC — News USD / Overlap). Posisi yang sudah running tetap jalan normal.</li>
+            <li><strong class="text-rose-400">Skip Hari Jumat (UTC):</strong> Tidak memasang pending limit baru pada hari Jumat untuk menghindari anomali penutupan pekan &amp; gap akhir pekan.</li>
+            <li><strong class="text-rose-400">Jeda News Overlap (12:00–15:59 UTC / 19:00–22:59 WIB):</strong> Tidak pasang limit baru saat jam rilis berita utama USD. Posisi yang sudah running tetap berjalan normal.</li>
+            <li><strong class="text-emerald-400">Jam Aktif Pasang Limit (Senin–Kamis, WIB):</strong> Sesi Asia (07:00–13:59), Sesi London Awal (14:00–18:59), dan Sesi NY Sore / Late NY (23:00–06:59 WIB).</li>
+            <li><strong class="text-slate-200">Anti Stale Limit (24 Jam) &amp; Zero Look-Ahead (C+1):</strong> Sinyal dievaluasi saat candle H1 tutup (<code>C</code>), hanya boleh terjemput mulai candle berikutnya (<code>C+1</code>), dan otomatis expired setelah 24 jam jika tak tersentuh.</li>
+            <li><strong class="text-slate-200">Anti Greedy Tight SL &amp; SL-First Tie-Break:</strong> Tolak SL &lt; 50p dengan RR &gt; 1:2, tolak RR &gt; 1:3, dan selalu gunakan <em>SL-first</em> saat TP &amp; SL tersentuh di candle yang sama.</li>
           </ul>
         </div>
       </div>

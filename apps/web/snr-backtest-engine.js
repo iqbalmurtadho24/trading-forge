@@ -5,8 +5,20 @@
   'use strict';
 
   const MAX_TP_SL_DIST = 50.0; // Plafon maksimal TP & SL = $50.00 (500 pips / 50 poin XAUUSD)
-  const MAX_DYNAMIC_RR = 1.8;  // Rentang RR dinamis 1:1.0 .. 1:1.8 mengikuti garis SNR & Daily Range
+  const MAX_DYNAMIC_RR = 1.35; // Rentang RR dinamis F6-B: 1:1.00 .. 1:1.35 mengikuti garis SNR & Daily Range
+  const TP_ADR_MULT = 0.55;
+  const FALLBACK_TP_ADR_MULT = 0.42;
   const EMA_TREND_PERIOD = 200;
+  const EMA_MID_PERIOD = 50;
+  const EMA_FAST_PERIOD = 20;
+  const EMA200_SLOPE_LOOKBACK = 24;
+  const EMA50_SLOPE_LOOKBACK = 12;
+  const RSI_PERIOD = 14;
+  const RSI_BUY_MIN = 55;
+  const RSI_BUY_MAX = 78;
+  const RSI_SELL_MIN = 22;
+  const RSI_SELL_MAX = 45;
+  const STRONG_CLOSE_RATIO = 0.65;
   const ATR_PERIOD = 14;
   const ADR_PERIOD_DAYS = 14;
   const SL_COOLDOWN_HOURS = 48;
@@ -14,7 +26,8 @@
   const SECONDS_48H = 48 * 3600;
 
   /**
-   * 0B. Indikator EMA 200, ATR 14 & Rolling Daily Range 14 Hari (ADR-14) — 100% IDENTIK BIT-FOR-BIT dengan liveStrategyRunner.ts!
+   * 0B. Indikator EMA200/EMA50/EMA20, RSI14, ATR14 & Rolling Daily Range 14 Hari (ADR-14)
+   * 100% IDENTIK BIT-FOR-BIT dengan liveStrategyRunner.ts!
    */
   function computeEma200Series(candles, period) {
     const p = period || EMA_TREND_PERIOD;
@@ -25,6 +38,30 @@
     out[0] = Number(candles[0].close);
     for (let i = 1; i < n; i++) {
       out[i] = Number(candles[i].close) * k + out[i - 1] * (1 - k);
+    }
+    return out;
+  }
+
+  function computeRsi14Series(candles, period) {
+    const p = period || RSI_PERIOD;
+    const n = candles ? candles.length : 0;
+    const out = new Float64Array(n);
+    if (n === 0) return out;
+    out[0] = 50;
+    let avgGain = 0;
+    let avgLoss = 0;
+    for (let i = 1; i < n; i++) {
+      const chg = Number(candles[i].close) - Number(candles[i - 1].close);
+      const g = chg > 0 ? chg : 0;
+      const l = chg < 0 ? -chg : 0;
+      if (i <= p) {
+        avgGain += g / p;
+        avgLoss += l / p;
+      } else {
+        avgGain = (avgGain * (p - 1) + g) / p;
+        avgLoss = (avgLoss * (p - 1) + l) / p;
+      }
+      out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
     }
     return out;
   }
@@ -105,26 +142,26 @@
       const prot = below.find((s) => entryPrice - (s.basePrice - buf) >= minRisk && entryPrice - (s.basePrice - buf) <= maxSlAllow);
       slDist = Math.min(cap, Math.max(minRisk, prot ? entryPrice - (prot.basePrice - buf) : baseSl));
 
-      const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * 0.55));
+      const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * TP_ADR_MULT));
       const above = (allResistances || []).filter((r) => r.basePrice >= entryPrice + slDist && r.basePrice <= entryPrice + maxTp).sort((a, b) => a.basePrice - b.basePrice);
       if (above.length > 0) {
         tpDist = above[0].basePrice - entryPrice;
       } else {
         const anyAbove = (allResistances || []).find((r) => r.basePrice >= entryPrice + slDist);
-        tpDist = anyAbove ? Math.min(maxTp, anyAbove.basePrice - entryPrice) : Math.min(maxTp, Math.max(slDist, adr * 0.40));
+        tpDist = anyAbove ? Math.min(maxTp, anyAbove.basePrice - entryPrice) : Math.min(maxTp, Math.max(slDist, adr * FALLBACK_TP_ADR_MULT));
       }
     } else {
       const above = (allResistances || []).filter((r) => r.basePrice > entryPrice + minRisk * 0.5).sort((a, b) => a.basePrice - b.basePrice);
       const prot = above.find((r) => r.basePrice + buf - entryPrice >= minRisk && r.basePrice + buf - entryPrice <= maxSlAllow);
       slDist = Math.min(cap, Math.max(minRisk, prot ? prot.basePrice + buf - entryPrice : baseSl));
 
-      const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * 0.55));
+      const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * TP_ADR_MULT));
       const below = (allSupports || []).filter((s) => s.basePrice <= entryPrice - slDist && s.basePrice >= entryPrice - maxTp).sort((a, b) => b.basePrice - a.basePrice);
       if (below.length > 0) {
         tpDist = entryPrice - below[0].basePrice;
       } else {
         const anyBelow = (allSupports || []).find((s) => s.basePrice <= entryPrice - slDist);
-        tpDist = anyBelow ? Math.min(maxTp, entryPrice - anyBelow.basePrice) : Math.min(maxTp, Math.max(slDist, adr * 0.40));
+        tpDist = anyBelow ? Math.min(maxTp, entryPrice - anyBelow.basePrice) : Math.min(maxTp, Math.max(slDist, adr * FALLBACK_TP_ADR_MULT));
       }
     }
 
@@ -460,8 +497,11 @@
       }
     }
 
-    // Prekomputasi EMA200, ATR14 & ADR14 (Daily Range 14 Hari) sekali (O(N)) — sinkron 100% dengan backend Live Auto-Entry!
+    // Prekomputasi EMA200/EMA50/EMA20, RSI14, ATR14 & ADR14 sekali (O(N)) — sinkron 100% dengan backend Live Auto-Entry (F6-B)!
     const ema200 = computeEma200Series(allCandles, EMA_TREND_PERIOD);
+    const ema50 = computeEma200Series(allCandles, EMA_MID_PERIOD);
+    const ema20 = computeEma200Series(allCandles, EMA_FAST_PERIOD);
+    const rsi14 = computeRsi14Series(allCandles, RSI_PERIOD);
     const atr14 = computeAtr14Series(allCandles, ATR_PERIOD);
     const adr14 = computeAdr14Series(allCandles, ADR_PERIOD_DAYS);
 
@@ -471,11 +511,36 @@
 
     return {
       ema200,
+      ema50,
+      ema20,
+      rsi14,
       atr14,
       adr14,
       getEma200At(endIdx) {
         if (endIdx <= 0 || endIdx > n) return 0;
         return ema200[endIdx - 1];
+      },
+      getEma200Prev24At(endIdx) {
+        const idx = endIdx - 1 - EMA200_SLOPE_LOOKBACK;
+        if (idx < 0 || idx >= n) return 0;
+        return ema200[idx];
+      },
+      getEma50At(endIdx) {
+        if (endIdx <= 0 || endIdx > n) return 0;
+        return ema50[endIdx - 1];
+      },
+      getEma50Prev12At(endIdx) {
+        const idx = endIdx - 1 - EMA50_SLOPE_LOOKBACK;
+        if (idx < 0 || idx >= n) return 0;
+        return ema50[idx];
+      },
+      getEma20At(endIdx) {
+        if (endIdx <= 0 || endIdx > n) return 0;
+        return ema20[endIdx - 1];
+      },
+      getRsi14At(endIdx) {
+        if (endIdx <= 0 || endIdx > n) return 50;
+        return rsi14[endIdx - 1];
       },
       getAtr14At(endIdx) {
         if (endIdx <= 0 || endIdx > n) return 1.5;
@@ -949,16 +1014,22 @@
   }
 
   /**
-   * 3C. evaluateOpsiE3OnClosedCandle — 100% IDENTIK BIT-FOR-BIT dengan backend liveStrategyRunner.ts!
-   * - Filter Tren EMA200 + Konfirmasi Candlestick di SNR (touch tolerance dinamis mengikuti Daily Range ADR-14!).
-   * - Cooldown SL 48 Jam (radius adaptif ADR/ATR).
-   * - SL & TP DINAMIS mengikuti Garis SNR + Daily Range (ADR-14): RR TIDAK FLAT (>= 1:1.0), TP & SL <= $50 (500p).
+   * 3C. evaluateOpsiE3OnClosedCandle — Opsi F6-B — 100% IDENTIK BIT-FOR-BIT dengan backend liveStrategyRunner.ts!
+   * - Momentum Tren EMA20/50/200 + Slope (EMA200 24H & EMA50 12H) + RSI(14) Searah (50..80 BUY / 20..50 SELL).
+   * - Candle Searah Tren + Strong Close >= 65% + Konfirmasi Candlestick di SNR (touchTol dinamis ADR-14).
+   * - Skip Jumat (UTC) & Skip News Overlap 12:00-15:59 UTC + Cooldown SL 48 Jam (radius adaptif ADR/ATR).
+   * - SL & TP DINAMIS mengikuti Garis SNR + Daily Range (ADR-14): RR TIDAK FLAT (1:1.00 .. 1:1.55), TP & SL <= $50 (500p).
    */
   function evaluateOpsiE3OnClosedCandle(params) {
     const c = params.candle;
     const prev = params.prevCandle;
     const snrLevels = params.snrLevels;
     const ema200Val = Number(params.ema200Val || 0);
+    const ema200Prev24 = Number(params.ema200Prev24 || 0);
+    const ema50Val = Number(params.ema50Val || 0);
+    const ema50Prev12 = Number(params.ema50Prev12 || 0);
+    const ema20Val = Number(params.ema20Val || 0);
+    const rsi14Val = params.rsi14Val !== undefined ? Number(params.rsi14Val) : 50;
     const atr14Val = Number(params.atr14Val || 1.5);
     const adr14Val = Number(params.adr14Val || Math.max(4.0, atr14Val * 6));
     const hasBuy = Boolean(params.hasBuy);
@@ -968,8 +1039,11 @@
     if (!c || !snrLevels || snrLevels.length === 0) return [];
     if (hasBuy && hasSell) return [];
 
-    const utcHour = new Date(Number(c.time) * 1000).getUTCHours();
+    const dt = new Date(Number(c.time) * 1000);
+    const utcHour = dt.getUTCHours();
+    const utcDay = dt.getUTCDay();
     if (utcHour >= 12 && utcHour <= 15) return [];
+    if (utcDay === 5) return [];
 
     const range = Number(c.high) - Number(c.low);
     if (range <= 0.2) return [];
@@ -988,8 +1062,19 @@
     const out = [];
     let activeCount = (hasBuy ? 1 : 0) + (hasSell ? 1 : 0);
 
-    // 1. BUY LIMIT
-    if (!hasBuy && activeCount < 2 && Number(c.close) > ema200Val && targetS) {
+    // 1. BUY LIMIT (F6-B)
+    const buyMomentumOk =
+      Number(c.close) > ema200Val &&
+      Number(c.close) > ema50Val &&
+      Number(c.close) > ema20Val &&
+      ema200Val > ema200Prev24 &&
+      ema50Val > ema50Prev12 &&
+      rsi14Val >= RSI_BUY_MIN &&
+      rsi14Val <= RSI_BUY_MAX &&
+      Number(c.close) > Number(c.open) &&
+      (Number(c.close) - Number(c.low)) / range >= STRONG_CLOSE_RATIO;
+
+    if (!hasBuy && activeCount < 2 && buyMomentumOk && targetS) {
       const lowerWick = Math.min(c.open, c.close) - c.low;
       const lowerWickRatio = lowerWick / range;
       const isBullish = c.close > c.open;
@@ -1029,6 +1114,9 @@
             rewardPips: plan.rewardPips,
             rrRatio: plan.rrRatio,
             ema200: Number(ema200Val.toFixed(2)),
+            ema50: Number(ema50Val.toFixed(2)),
+            ema20: Number(ema20Val.toFixed(2)),
+            rsi14: Number(rsi14Val.toFixed(1)),
             atr14: Number(atr14Val.toFixed(2)),
             adr14: Number(adr14Val.toFixed(2)),
           });
@@ -1037,8 +1125,19 @@
       }
     }
 
-    // 2. SELL LIMIT
-    if (!hasSell && activeCount < 2 && Number(c.close) < ema200Val && targetR) {
+    // 2. SELL LIMIT (F6-B)
+    const sellMomentumOk =
+      Number(c.close) < ema200Val &&
+      Number(c.close) < ema50Val &&
+      Number(c.close) < ema20Val &&
+      ema200Val < ema200Prev24 &&
+      ema50Val < ema50Prev12 &&
+      rsi14Val <= RSI_SELL_MAX &&
+      rsi14Val >= RSI_SELL_MIN &&
+      Number(c.close) < Number(c.open) &&
+      (Number(c.high) - Number(c.close)) / range >= STRONG_CLOSE_RATIO;
+
+    if (!hasSell && activeCount < 2 && sellMomentumOk && targetR) {
       const upperWick = c.high - Math.max(c.open, c.close);
       const upperWickRatio = upperWick / range;
       const isBearish = c.close < c.open;
@@ -1078,6 +1177,9 @@
             rewardPips: plan.rewardPips,
             rrRatio: plan.rrRatio,
             ema200: Number(ema200Val.toFixed(2)),
+            ema50: Number(ema50Val.toFixed(2)),
+            ema20: Number(ema20Val.toFixed(2)),
+            rsi14: Number(rsi14Val.toFixed(1)),
             atr14: Number(atr14Val.toFixed(2)),
             adr14: Number(adr14Val.toFixed(2)),
           });
@@ -1092,6 +1194,7 @@
     getXauusdSession,
     calculateMarginUsedLot,
     computeEma200Series,
+    computeRsi14Series,
     computeAtr14Series,
     computeAdr14Series,
     buildDynamicSnrAdrPlan,

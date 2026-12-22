@@ -18,6 +18,7 @@ import {
   computeAdr14Series,
   computeAtr14Series,
   computeEma200Series,
+  computeRsi14Series,
   evaluateOpsiE3OnClosedCandle,
   runLiveAutoEntryForAccount,
 } from '../src/engine/liveStrategyRunner.js';
@@ -520,40 +521,48 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     dbReopened.close();
   });
 
-  it('guarantees 100% bit-for-bit parity between Backend Live Auto-Entry (Opsi E3) and Frontend Visual Backtest engine', async () => {
+  it('guarantees 100% bit-for-bit parity between Backend Live Auto-Entry (Opsi F6-B) and Frontend Visual Backtest engine', async () => {
     // Load frontend browser engine (apps/web/snr-backtest-engine.js) in vm sandbox
     const webEnginePath = path.resolve(process.cwd(), '../web/snr-backtest-engine.js');
     const sandbox: { window: Record<string, any> } = { window: {} };
     vm.runInNewContext(fs.readFileSync(webEnginePath, 'utf8'), sandbox);
     const TF = sandbox.window.TFEngine;
 
-    // Build deterministic 260-bar H1 uptrend dataset ending with a crisp Bullish Support Rejection candle (outside 12-15 UTC)
+    // Build deterministic 260-bar H1 uptrend dataset ending with a crisp F6-B Bullish Support Rejection candle
     const startTs = Math.floor(Date.UTC(2026, 4, 1, 0, 0, 0) / 1000);
     const candles: Candle[] = [];
     for (let i = 0; i < 260; i++) {
       const t = startTs + i * 3600;
-      // Gentle uptrend with clear swing lows & swing highs for SNR pivots
+      // Steady uptrend with clear swing lows & swing highs for SNR pivots + positive EMA200/EMA50 slope & RSI >= 50
       const wave = Math.sin(i / 6) * 8;
-      const base = 3200 + i * 0.6 + wave;
+      const base = 3200 + i * 0.7 + wave;
       const o = Number(base.toFixed(2));
-      const c = Number((base + (i % 2 === 0 ? 2.2 : -1.4)).toFixed(2));
+      const c = Number((base + (i % 2 === 0 ? 2.4 : -1.2)).toFixed(2));
       const h = Number((Math.max(o, c) + 3.0).toFixed(2));
       const l = Number((Math.min(o, c) - 3.0).toFixed(2));
       candles.push({ time: t, open: o, high: h, low: l, close: c, volume: 100 });
     }
 
-    // Force bar 258 (closedIdx) to sit at 08:00 UTC (valid session), above EMA200, touching S1 with a >40% lower rejection wick
+    // Force bar 258 (closedIdx) to sit on Thursday 08:00 UTC (valid non-Friday, outside 12-15 UTC),
+    // closing above EMA20/50/200 with Strong Close >= 65% and >35% lower rejection wick touching S1
     const closedIdx = 258;
     const preSnr = detectSnrLevels(candles.slice(0, closedIdx));
     const s1 = preSnr.filter((x) => x.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice)[0];
     expect(s1).toBeTruthy();
-    const validTs = Math.floor(Date.UTC(2026, 4, 15, 8, 0, 0) / 1000);
+    const preEma20 = computeEma200Series(candles.slice(0, closedIdx), 20)[closedIdx - 1];
+    const preEma50 = computeEma200Series(candles.slice(0, closedIdx), 50)[closedIdx - 1];
+    const preEma200 = computeEma200Series(candles.slice(0, closedIdx), 200)[closedIdx - 1];
+    const closeAbove = Math.max(s1.basePrice + 6.0, preEma20 + 4.5, preEma50 + 4.5, preEma200 + 4.5);
+    const openBelowClose = closeAbove - 1.5;
+    const lowTouch = s1.basePrice - 0.4;
+    const highTop = closeAbove + 0.8;
+    const validTs = Math.floor(Date.UTC(2026, 4, 14, 8, 0, 0) / 1000); // Thursday UTC
     candles[closedIdx] = {
       time: validTs,
-      open: Number((s1.basePrice + 4.5).toFixed(2)),
-      high: Number((s1.basePrice + 6.5).toFixed(2)),
-      low: Number((s1.basePrice - 0.5).toFixed(2)),
-      close: Number((s1.basePrice + 5.5).toFixed(2)),
+      open: Number(openBelowClose.toFixed(2)),
+      high: Number(highTop.toFixed(2)),
+      low: Number(lowTouch.toFixed(2)),
+      close: Number(closeAbove.toFixed(2)),
       volume: 250,
     };
     // Unclosed forming candle at index 259
@@ -567,14 +576,36 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     };
 
     const sliceClosed = candles.slice(0, closedIdx + 1);
-    const beEma = computeEma200Series(sliceClosed)[closedIdx];
+    const beEma200Arr = computeEma200Series(sliceClosed, 200);
+    const beEma50Arr = computeEma200Series(sliceClosed, 50);
+    const beEma20Arr = computeEma200Series(sliceClosed, 20);
+    const beRsiArr = computeRsi14Series(sliceClosed, 14);
+    const beEma = beEma200Arr[closedIdx];
+    const beEma200Prev24 = beEma200Arr[closedIdx - 24];
+    const beEma50 = beEma50Arr[closedIdx];
+    const beEma50Prev12 = beEma50Arr[closedIdx - 12];
+    const beEma20 = beEma20Arr[closedIdx];
+    const beRsi = beRsiArr[closedIdx];
     const beAtr = computeAtr14Series(sliceClosed)[closedIdx];
     const beAdr = computeAdr14Series(sliceClosed)[closedIdx];
-    const feEma = TF.computeEma200Series(sliceClosed)[closedIdx];
+
+    const feEma200Arr = TF.computeEma200Series(sliceClosed, 200);
+    const feEma50Arr = TF.computeEma200Series(sliceClosed, 50);
+    const feEma20Arr = TF.computeEma200Series(sliceClosed, 20);
+    const feRsiArr = TF.computeRsi14Series(sliceClosed, 14);
+    const feEma = feEma200Arr[closedIdx];
+    const feEma200Prev24 = feEma200Arr[closedIdx - 24];
+    const feEma50 = feEma50Arr[closedIdx];
+    const feEma50Prev12 = feEma50Arr[closedIdx - 12];
+    const feEma20 = feEma20Arr[closedIdx];
+    const feRsi = feRsiArr[closedIdx];
     const feAtr = TF.computeAtr14Series(sliceClosed)[closedIdx];
     const feAdr = TF.computeAdr14Series(sliceClosed)[closedIdx];
 
     expect(beEma).toBeCloseTo(feEma, 8);
+    expect(beEma50).toBeCloseTo(feEma50, 8);
+    expect(beEma20).toBeCloseTo(feEma20, 8);
+    expect(beRsi).toBeCloseTo(feRsi, 8);
     expect(beAtr).toBeCloseTo(feAtr, 8);
     expect(beAdr).toBeCloseTo(feAdr, 8);
 
@@ -587,6 +618,11 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       closedIdx,
       snrLevels: beSnr,
       ema200Val: beEma,
+      ema200Prev24: beEma200Prev24,
+      ema50Val: beEma50,
+      ema50Prev12: beEma50Prev12,
+      ema20Val: beEma20,
+      rsi14Val: beRsi,
       atr14Val: beAtr,
       adr14Val: beAdr,
       hasBuy: false,
@@ -599,6 +635,11 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       prevCandle: sliceClosed[closedIdx - 1],
       snrLevels: feSnr,
       ema200Val: feEma,
+      ema200Prev24: feEma200Prev24,
+      ema50Val: feEma50,
+      ema50Prev12: feEma50Prev12,
+      ema20Val: feEma20,
+      rsi14Val: feRsi,
       atr14Val: feAtr,
       adr14Val: feAdr,
       hasBuy: false,
@@ -615,8 +656,50 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     expect(beSignals[0].riskPips).toBe(feSignals[0].riskPips);
     expect(beSignals[0].rewardPips).toBe(feSignals[0].rewardPips);
     expect(beSignals[0].rrRatio).toBeGreaterThanOrEqual(1.0);
+    expect(beSignals[0].rrRatio).toBeLessThanOrEqual(PATEN_RULES.maxDynamicRR + 0.02);
     expect(beSignals[0].riskPips).toBeLessThanOrEqual(500);
     expect(beSignals[0].rewardPips).toBeLessThanOrEqual(500);
+
+    // Verify Friday UTC (day === 5) is blocked in BOTH backend & frontend (Opsi F6-B)!
+    const fridayTs = Math.floor(Date.UTC(2026, 4, 15, 8, 0, 0) / 1000);
+    const fridaySlice = sliceClosed.slice();
+    fridaySlice[closedIdx] = { ...sliceClosed[closedIdx], time: fridayTs };
+    expect(
+      evaluateOpsiE3OnClosedCandle({
+        candles: fridaySlice,
+        closedIdx,
+        snrLevels: beSnr,
+        ema200Val: beEma,
+        ema200Prev24: beEma200Prev24,
+        ema50Val: beEma50,
+        ema50Prev12: beEma50Prev12,
+        ema20Val: beEma20,
+        rsi14Val: beRsi,
+        atr14Val: beAtr,
+        adr14Val: beAdr,
+        hasBuy: false,
+        hasSell: false,
+        recentSl: [],
+      })
+    ).toHaveLength(0);
+    expect(
+      TF.evaluateOpsiE3OnClosedCandle({
+        candle: fridaySlice[closedIdx],
+        prevCandle: fridaySlice[closedIdx - 1],
+        snrLevels: feSnr,
+        ema200Val: feEma,
+        ema200Prev24: feEma200Prev24,
+        ema50Val: feEma50,
+        ema50Prev12: feEma50Prev12,
+        ema20Val: feEma20,
+        rsi14Val: feRsi,
+        atr14Val: feAtr,
+        adr14Val: feAdr,
+        hasBuy: false,
+        hasSell: false,
+        recentSl: [],
+      })
+    ).toHaveLength(0);
 
     // Verify 48h SL Cooldown blocks re-entry at the exact same level in BOTH backend & frontend!
     const recentSl = [{ type: 'BUY' as const, price: beSignals[0].entryPrice, time: validTs - 3600 * 6 }];
@@ -625,6 +708,11 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       closedIdx,
       snrLevels: beSnr,
       ema200Val: beEma,
+      ema200Prev24: beEma200Prev24,
+      ema50Val: beEma50,
+      ema50Prev12: beEma50Prev12,
+      ema20Val: beEma20,
+      rsi14Val: beRsi,
       atr14Val: beAtr,
       adr14Val: beAdr,
       hasBuy: false,
@@ -636,6 +724,11 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       prevCandle: sliceClosed[closedIdx - 1],
       snrLevels: feSnr,
       ema200Val: feEma,
+      ema200Prev24: feEma200Prev24,
+      ema50Val: feEma50,
+      ema50Prev12: feEma50Prev12,
+      ema20Val: feEma20,
+      rsi14Val: feRsi,
       atr14Val: feAtr,
       adr14Val: feAdr,
       hasBuy: false,

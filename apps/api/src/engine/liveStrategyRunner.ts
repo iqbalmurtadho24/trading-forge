@@ -30,15 +30,18 @@ export interface StrategySignalCandidate {
   patternLabel: string;
   sessionName: string;
   ema200: number;
+  ema50: number;
+  ema20: number;
+  rsi14: number;
   atr14: number;
   adr14: number;
   closedBarTime: number;
 }
 
 /**
- * EMA 200 — Identik 100% dengan apps/web/snr-backtest-engine.js (computeEma200Series)
+ * EMA generik (EMA200 / EMA50 / EMA20) — Identik 100% dengan apps/web/snr-backtest-engine.js (computeEma200Series)
  */
-export function computeEma200Series(candles: Candle[], period = PATEN_RULES.emaTrendPeriod): Float64Array {
+export function computeEma200Series(candles: Candle[], period: number = PATEN_RULES.emaTrendPeriod): Float64Array {
   const n = candles.length;
   const out = new Float64Array(n);
   if (n === 0) return out;
@@ -46,6 +49,32 @@ export function computeEma200Series(candles: Candle[], period = PATEN_RULES.emaT
   out[0] = Number(candles[0].close);
   for (let i = 1; i < n; i++) {
     out[i] = Number(candles[i].close) * k + out[i - 1] * (1 - k);
+  }
+  return out;
+}
+
+/**
+ * RSI 14 (Wilder) — Identik 100% dengan apps/web/snr-backtest-engine.js (computeRsi14Series)
+ */
+export function computeRsi14Series(candles: Candle[], period: number = PATEN_RULES.rsiPeriod): Float64Array {
+  const n = candles.length;
+  const out = new Float64Array(n);
+  if (n === 0) return out;
+  out[0] = 50;
+  let avgGain = 0;
+  let avgLoss = 0;
+  for (let i = 1; i < n; i++) {
+    const chg = Number(candles[i].close) - Number(candles[i - 1].close);
+    const g = chg > 0 ? chg : 0;
+    const l = chg < 0 ? -chg : 0;
+    if (i <= period) {
+      avgGain += g / period;
+      avgLoss += l / period;
+    } else {
+      avgGain = (avgGain * (period - 1) + g) / period;
+      avgLoss = (avgLoss * (period - 1) + l) / period;
+    }
+    out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
   }
   return out;
 }
@@ -142,7 +171,7 @@ export function buildDynamicSnrAdrPlan(
     const prot = below.find((s) => entryPrice - (s.basePrice - buf) >= minRisk && entryPrice - (s.basePrice - buf) <= maxSlAllow);
     slDist = Math.min(cap, Math.max(minRisk, prot ? entryPrice - (prot.basePrice - buf) : baseSl));
 
-    const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * 0.55));
+    const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * PATEN_RULES.tpAdrMult));
     const above = allResistances
       .filter((r) => r.basePrice >= entryPrice + slDist && r.basePrice <= entryPrice + maxTp)
       .sort((a, b) => a.basePrice - b.basePrice);
@@ -150,14 +179,16 @@ export function buildDynamicSnrAdrPlan(
       tpDist = above[0].basePrice - entryPrice;
     } else {
       const anyAbove = allResistances.find((r) => r.basePrice >= entryPrice + slDist);
-      tpDist = anyAbove ? Math.min(maxTp, anyAbove.basePrice - entryPrice) : Math.min(maxTp, Math.max(slDist, adr * 0.40));
+      tpDist = anyAbove
+        ? Math.min(maxTp, anyAbove.basePrice - entryPrice)
+        : Math.min(maxTp, Math.max(slDist, adr * PATEN_RULES.fallbackTpAdrMult));
     }
   } else {
     const above = allResistances.filter((r) => r.basePrice > entryPrice + minRisk * 0.5).sort((a, b) => a.basePrice - b.basePrice);
     const prot = above.find((r) => r.basePrice + buf - entryPrice >= minRisk && r.basePrice + buf - entryPrice <= maxSlAllow);
     slDist = Math.min(cap, Math.max(minRisk, prot ? prot.basePrice + buf - entryPrice : baseSl));
 
-    const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * 0.55));
+    const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * PATEN_RULES.tpAdrMult));
     const below = allSupports
       .filter((s) => s.basePrice <= entryPrice - slDist && s.basePrice >= entryPrice - maxTp)
       .sort((a, b) => b.basePrice - a.basePrice);
@@ -165,7 +196,9 @@ export function buildDynamicSnrAdrPlan(
       tpDist = entryPrice - below[0].basePrice;
     } else {
       const anyBelow = allSupports.find((s) => s.basePrice <= entryPrice - slDist);
-      tpDist = anyBelow ? Math.min(maxTp, entryPrice - anyBelow.basePrice) : Math.min(maxTp, Math.max(slDist, adr * 0.40));
+      tpDist = anyBelow
+        ? Math.min(maxTp, entryPrice - anyBelow.basePrice)
+        : Math.min(maxTp, Math.max(slDist, adr * PATEN_RULES.fallbackTpAdrMult));
     }
   }
 
@@ -202,7 +235,8 @@ function isOnSlCooldown(
 }
 
 /**
- * Evaluasi sinyal Dynamic SNR + Daily Range (ADR-14) pada SATU candle H1 yang BARU TUTUP (100% Zero Look-Ahead!).
+ * Evaluasi sinyal Opsi F6-B (Momentum EMA20/50/200 + Slope + RSI14 + Candle Searah Strong Close >=65% + Skip Jumat + Dynamic SNR/ADR-14)
+ * pada SATU candle H1 yang BARU TUTUP (100% Zero Look-Ahead!).
  * Rumus ini IDENTIK BIT-FOR-BIT dengan apps/web/snr-backtest-engine.js agar
  * hasil entry Live MT4/MT5 persis sama dengan Visual Backtest.
  */
@@ -211,6 +245,11 @@ export function evaluateOpsiE3OnClosedCandle(params: {
   closedIdx: number;
   snrLevels?: SNRLevel[];
   ema200Val?: number;
+  ema200Prev24?: number;
+  ema50Val?: number;
+  ema50Prev12?: number;
+  ema20Val?: number;
+  rsi14Val?: number;
   atr14Val?: number;
   adr14Val?: number;
   hasBuy: boolean;
@@ -218,19 +257,29 @@ export function evaluateOpsiE3OnClosedCandle(params: {
   recentSl: RecentSlRecord[];
 }): StrategySignalCandidate[] {
   const { candles, closedIdx, hasBuy, hasSell, recentSl } = params;
-  if (!candles || closedIdx < 20 || closedIdx >= candles.length) return [];
+  if (!candles || closedIdx < PATEN_RULES.ema200SlopeLookback || closedIdx >= candles.length) return [];
   if (hasBuy && hasSell) return [];
 
   const c = candles[closedIdx];
   const prev = candles[closedIdx - 1];
-  const utcHour = new Date(Number(c.time) * 1000).getUTCHours();
+  const dt = new Date(Number(c.time) * 1000);
+  const utcHour = dt.getUTCHours();
+  const utcDay = dt.getUTCDay();
   if (PATEN_RULES.skipPlacementHoursUtc.includes(utcHour)) return [];
+  if (PATEN_RULES.skipPlacementDaysUtc.includes(utcDay)) return [];
 
   const range = Number(c.high) - Number(c.low);
   if (range <= 0.2) return [];
 
   const sliceClosed = candles.slice(0, closedIdx + 1);
-  const ema200Val = params.ema200Val !== undefined ? params.ema200Val : computeEma200Series(sliceClosed)[closedIdx];
+  const ema200Series = params.ema200Val !== undefined && params.ema200Prev24 !== undefined ? null : computeEma200Series(sliceClosed, PATEN_RULES.emaTrendPeriod);
+  const ema50Series = params.ema50Val !== undefined && params.ema50Prev12 !== undefined ? null : computeEma200Series(sliceClosed, PATEN_RULES.emaMidPeriod);
+  const ema20Val = params.ema20Val !== undefined ? params.ema20Val : computeEma200Series(sliceClosed, PATEN_RULES.emaFastPeriod)[closedIdx];
+  const ema200Val = params.ema200Val !== undefined ? params.ema200Val : ema200Series![closedIdx];
+  const ema200Prev24 = params.ema200Prev24 !== undefined ? params.ema200Prev24 : ema200Series![closedIdx - PATEN_RULES.ema200SlopeLookback];
+  const ema50Val = params.ema50Val !== undefined ? params.ema50Val : ema50Series![closedIdx];
+  const ema50Prev12 = params.ema50Prev12 !== undefined ? params.ema50Prev12 : ema50Series![closedIdx - PATEN_RULES.ema50SlopeLookback];
+  const rsi14Val = params.rsi14Val !== undefined ? params.rsi14Val : computeRsi14Series(sliceClosed, PATEN_RULES.rsiPeriod)[closedIdx];
   const atr14Val = params.atr14Val !== undefined ? params.atr14Val : computeAtr14Series(sliceClosed)[closedIdx];
   const adr14Val = params.adr14Val !== undefined ? params.adr14Val : computeAdr14Series(sliceClosed)[closedIdx];
 
@@ -252,8 +301,19 @@ export function evaluateOpsiE3OnClosedCandle(params: {
   const out: StrategySignalCandidate[] = [];
   let activeCount = (hasBuy ? 1 : 0) + (hasSell ? 1 : 0);
 
-  // 1. BUY LIMIT — c.close > EMA200 + Konfirmasi Candlestick di Support / RBS Retest + Cooldown SL 48J + Dynamic SNR/ADR Plan
-  if (!hasBuy && activeCount < 2 && Number(c.close) > ema200Val && targetS) {
+  // 1. BUY LIMIT (F6-B) — Close > EMA20/50/200 + Slope Naik + RSI 50..80 + Candle Bullish Strong Close >=65% + Konfirmasi SNR
+  const buyMomentumOk =
+    Number(c.close) > ema200Val &&
+    Number(c.close) > ema50Val &&
+    Number(c.close) > ema20Val &&
+    ema200Val > ema200Prev24 &&
+    ema50Val > ema50Prev12 &&
+    rsi14Val >= PATEN_RULES.rsiBuyMin &&
+    rsi14Val <= PATEN_RULES.rsiBuyMax &&
+    Number(c.close) > Number(c.open) &&
+    (Number(c.close) - Number(c.low)) / range >= PATEN_RULES.strongCloseRatio;
+
+  if (!hasBuy && activeCount < 2 && buyMomentumOk && targetS) {
     const lowerWick = Math.min(c.open, c.close) - c.low;
     const lowerWickRatio = lowerWick / range;
     const isBullish = c.close > c.open;
@@ -304,6 +364,9 @@ export function evaluateOpsiE3OnClosedCandle(params: {
           patternLabel,
           sessionName: sess.label,
           ema200: Number(ema200Val.toFixed(2)),
+          ema50: Number(ema50Val.toFixed(2)),
+          ema20: Number(ema20Val.toFixed(2)),
+          rsi14: Number(rsi14Val.toFixed(1)),
           atr14: Number(atr14Val.toFixed(2)),
           adr14: Number(adr14Val.toFixed(2)),
           closedBarTime: Number(c.time),
@@ -313,8 +376,19 @@ export function evaluateOpsiE3OnClosedCandle(params: {
     }
   }
 
-  // 2. SELL LIMIT — c.close < EMA200 + Konfirmasi Candlestick di Resistance / SBR Retest + Cooldown SL 48J + Dynamic SNR/ADR Plan
-  if (!hasSell && activeCount < 2 && Number(c.close) < ema200Val && targetR) {
+  // 2. SELL LIMIT (F6-B) — Close < EMA20/50/200 + Slope Turun + RSI 20..50 + Candle Bearish Strong Close >=65% + Konfirmasi SNR
+  const sellMomentumOk =
+    Number(c.close) < ema200Val &&
+    Number(c.close) < ema50Val &&
+    Number(c.close) < ema20Val &&
+    ema200Val < ema200Prev24 &&
+    ema50Val < ema50Prev12 &&
+    rsi14Val <= PATEN_RULES.rsiSellMax &&
+    rsi14Val >= PATEN_RULES.rsiSellMin &&
+    Number(c.close) < Number(c.open) &&
+    (Number(c.high) - Number(c.close)) / range >= PATEN_RULES.strongCloseRatio;
+
+  if (!hasSell && activeCount < 2 && sellMomentumOk && targetR) {
     const upperWick = c.high - Math.max(c.open, c.close);
     const upperWickRatio = upperWick / range;
     const isBearish = c.close < c.open;
@@ -365,6 +439,9 @@ export function evaluateOpsiE3OnClosedCandle(params: {
           patternLabel,
           sessionName: sess.label,
           ema200: Number(ema200Val.toFixed(2)),
+          ema50: Number(ema50Val.toFixed(2)),
+          ema20: Number(ema20Val.toFixed(2)),
+          rsi14: Number(rsi14Val.toFixed(1)),
           atr14: Number(atr14Val.toFixed(2)),
           adr14: Number(adr14Val.toFixed(2)),
           closedBarTime: Number(c.time),
@@ -522,7 +599,7 @@ export async function runLiveAutoEntryForAccount(
       lot,
       acc.operation_mode === 'SMART_RECOVERY' ? 1 : 0,
       expiresAt,
-      `Auto Live Dynamic SNR+ADR (${cand.patternLabel} • ${cand.snrLevelName} • RR 1:${cand.rrRatio} • ADR $${cand.adr14})`,
+      `Auto Live F6-B (${cand.patternLabel} • ${cand.snrLevelName} • RR 1:${cand.rrRatio} • RSI ${cand.rsi14} • ADR $${cand.adr14})`,
       now,
       now
     );
