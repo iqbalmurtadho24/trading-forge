@@ -4,18 +4,17 @@
 (function (global) {
   'use strict';
 
-  const MAX_TP_SL_DIST = 50.0; // 500 pips ($50.00 di XAUUSD)
-  const MAX_SL_DIST = 25.0;    // 250 pips ($25.00 batas atas SL Opsi E3)
+  const MAX_TP_SL_DIST = 50.0; // Plafon maksimal TP & SL = $50.00 (500 pips / 50 poin XAUUSD)
+  const MAX_DYNAMIC_RR = 1.8;  // Rentang RR dinamis 1:1.0 .. 1:1.8 mengikuti garis SNR & Daily Range
   const EMA_TREND_PERIOD = 200;
   const ATR_PERIOD = 14;
-  const ATR_SL_MULT = 2.5;
-  const FIXED_RR = 1.0;
+  const ADR_PERIOD_DAYS = 14;
   const SL_COOLDOWN_HOURS = 48;
   const SECONDS_24H = 24 * 3600;
   const SECONDS_48H = 48 * 3600;
 
   /**
-   * 0B. Indikator EMA 200 & ATR 14 (Wilder) — 100% IDENTIK BIT-FOR-BIT dengan backend liveStrategyRunner.ts!
+   * 0B. Indikator EMA 200, ATR 14 & Rolling Daily Range 14 Hari (ADR-14) — 100% IDENTIK BIT-FOR-BIT dengan liveStrategyRunner.ts!
    */
   function computeEma200Series(candles, period) {
     const p = period || EMA_TREND_PERIOD;
@@ -46,22 +45,106 @@
     return out;
   }
 
-  function buildAtrFixedTpSl(type, entryPrice, atr14Value) {
-    const atr = Math.max(1.5, Number(atr14Value || 1.5));
-    const slDist = Number(Math.min(MAX_SL_DIST, Math.max(1.5, atr * ATR_SL_MULT)).toFixed(2));
-    const tpDist = Number((slDist * FIXED_RR).toFixed(2));
-    const riskPips = Math.round(slDist * 10);
-    const rewardPips = Math.round(tpDist * 10);
-    if (riskPips <= 0 || riskPips > 250) return null;
-    const stopLoss = Number((type === 'BUY' ? entryPrice - slDist : entryPrice + slDist).toFixed(2));
-    const takeProfit = Number((type === 'BUY' ? entryPrice + tpDist : entryPrice - tpDist).toFixed(2));
-    return { stopLoss, takeProfit, riskPips, rewardPips, rrRatio: FIXED_RR };
+  function computeAdr14Series(candles, periodDays) {
+    const pDays = periodDays || ADR_PERIOD_DAYS;
+    const n = candles ? candles.length : 0;
+    const out = new Float64Array(n);
+    if (n === 0) return out;
+
+    let curDay = Math.floor(Number(candles[0].time) / 86400);
+    let dayHi = Number(candles[0].high);
+    let dayLo = Number(candles[0].low);
+    const completed = [];
+    let curAdr = Math.max(2.0, (dayHi - dayLo) * 4);
+    out[0] = curAdr;
+
+    for (let i = 1; i < n; i++) {
+      const c = candles[i];
+      const h = Number(c.high);
+      const l = Number(c.low);
+      const d = Math.floor(Number(c.time) / 86400);
+      if (d !== curDay) {
+        const r = dayHi - dayLo;
+        if (r > 0.2) {
+          completed.push(r);
+          if (completed.length > pDays) completed.shift();
+          let sum = 0;
+          for (let j = 0; j < completed.length; j++) sum += completed[j];
+          curAdr = sum / completed.length;
+        }
+        curDay = d;
+        dayHi = h;
+        dayLo = l;
+      } else {
+        if (h > dayHi) dayHi = h;
+        if (l < dayLo) dayLo = l;
+      }
+      out[i] = curAdr;
+    }
+    return out;
   }
 
-  function isOnSlCooldown48h(recentSl, type, entryPrice, barTime, atr14Value) {
+  /**
+   * Kalkulasi SL & TP DINAMIS berbasis Garis SNR + Daily Range (ADR-14) + ATR(14) — RR TIDAK FLAT (>= 1:1.0, Plafon TP & SL <= $50 / 500p)
+   */
+  function buildDynamicSnrAdrPlan(type, entryPrice, allSupports, allResistances, adr14Value, atr14Value) {
+    const cap = MAX_TP_SL_DIST;
+    const maxRR = MAX_DYNAMIC_RR;
+    const adr = Math.max(2.0, Number(adr14Value || 10.0));
+    const atr = Math.max(0.5, Number(atr14Value || 1.5));
+
+    const minRisk = Math.min(cap * 0.5, Math.max(1.0, atr * 1.5));
+    const baseSl = Math.min(cap, Math.max(minRisk, Math.min(atr * 2.5, adr * 0.45)));
+    const maxSlAllow = Math.min(cap, Math.max(baseSl * 1.25, adr * 0.55));
+    const buf = Math.max(0.3, Math.min(2.0, adr * 0.05));
+
+    let slDist, tpDist;
+
+    if (type === 'BUY') {
+      const below = (allSupports || []).filter((s) => s.basePrice < entryPrice - minRisk * 0.5).sort((a, b) => b.basePrice - a.basePrice);
+      const prot = below.find((s) => entryPrice - (s.basePrice - buf) >= minRisk && entryPrice - (s.basePrice - buf) <= maxSlAllow);
+      slDist = Math.min(cap, Math.max(minRisk, prot ? entryPrice - (prot.basePrice - buf) : baseSl));
+
+      const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * 0.55));
+      const above = (allResistances || []).filter((r) => r.basePrice >= entryPrice + slDist && r.basePrice <= entryPrice + maxTp).sort((a, b) => a.basePrice - b.basePrice);
+      if (above.length > 0) {
+        tpDist = above[0].basePrice - entryPrice;
+      } else {
+        const anyAbove = (allResistances || []).find((r) => r.basePrice >= entryPrice + slDist);
+        tpDist = anyAbove ? Math.min(maxTp, anyAbove.basePrice - entryPrice) : Math.min(maxTp, Math.max(slDist, adr * 0.40));
+      }
+    } else {
+      const above = (allResistances || []).filter((r) => r.basePrice > entryPrice + minRisk * 0.5).sort((a, b) => a.basePrice - b.basePrice);
+      const prot = above.find((r) => r.basePrice + buf - entryPrice >= minRisk && r.basePrice + buf - entryPrice <= maxSlAllow);
+      slDist = Math.min(cap, Math.max(minRisk, prot ? prot.basePrice + buf - entryPrice : baseSl));
+
+      const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * 0.55));
+      const below = (allSupports || []).filter((s) => s.basePrice <= entryPrice - slDist && s.basePrice >= entryPrice - maxTp).sort((a, b) => b.basePrice - a.basePrice);
+      if (below.length > 0) {
+        tpDist = entryPrice - below[0].basePrice;
+      } else {
+        const anyBelow = (allSupports || []).find((s) => s.basePrice <= entryPrice - slDist);
+        tpDist = anyBelow ? Math.min(maxTp, entryPrice - anyBelow.basePrice) : Math.min(maxTp, Math.max(slDist, adr * 0.40));
+      }
+    }
+
+    slDist = Number(Math.min(cap, slDist).toFixed(2));
+    tpDist = Number(Math.min(cap, Math.max(slDist, tpDist)).toFixed(2));
+    const riskPips = Math.round(slDist * 10);
+    const rewardPips = Math.round(tpDist * 10);
+    if (riskPips <= 0 || rewardPips < riskPips) return null;
+    if (riskPips > 500 || rewardPips > 500) return null;
+
+    const stopLoss = Number((type === 'BUY' ? entryPrice - slDist : entryPrice + slDist).toFixed(2));
+    const takeProfit = Number((type === 'BUY' ? entryPrice + tpDist : entryPrice - tpDist).toFixed(2));
+    const rrRatio = Number((tpDist / slDist).toFixed(2));
+    return { stopLoss, takeProfit, riskPips, rewardPips, rrRatio };
+  }
+
+  function isOnSlCooldown48h(recentSl, type, entryPrice, barTime, adr14Value, atr14Value) {
     if (!recentSl || !recentSl.length) return false;
     const cdSec = SL_COOLDOWN_HOURS * 3600;
-    const band = Math.max(5.0, Number(atr14Value || 1.5) * 2.0);
+    const band = Math.max(Number(adr14Value || 10.0) * 0.25, Number(atr14Value || 1.5) * 2.0);
     for (let i = recentSl.length - 1; i >= 0; i--) {
       const r = recentSl[i];
       if (r.type === type && barTime >= r.time && barTime - r.time <= cdSec && Math.abs(r.price - entryPrice) <= band) {
@@ -377,9 +460,10 @@
       }
     }
 
-    // Prekomputasi EMA200 & ATR14 sekali (O(N)) agar sinkron 100% dengan backend Live Auto-Entry!
+    // Prekomputasi EMA200, ATR14 & ADR14 (Daily Range 14 Hari) sekali (O(N)) — sinkron 100% dengan backend Live Auto-Entry!
     const ema200 = computeEma200Series(allCandles, EMA_TREND_PERIOD);
     const atr14 = computeAtr14Series(allCandles, ATR_PERIOD);
+    const adr14 = computeAdr14Series(allCandles, ADR_PERIOD_DAYS);
 
     let lastEndIdx = -1;
     let pPtr = 0;
@@ -388,6 +472,7 @@
     return {
       ema200,
       atr14,
+      adr14,
       getEma200At(endIdx) {
         if (endIdx <= 0 || endIdx > n) return 0;
         return ema200[endIdx - 1];
@@ -395,6 +480,10 @@
       getAtr14At(endIdx) {
         if (endIdx <= 0 || endIdx > n) return 1.5;
         return atr14[endIdx - 1];
+      },
+      getAdr14At(endIdx) {
+        if (endIdx <= 0 || endIdx > n) return 10.0;
+        return adr14[endIdx - 1];
       },
       getLevelsAt(endIdx) {
         // endIdx = jumlah candle yang terlihat (visibleCandles.length)
@@ -861,11 +950,9 @@
 
   /**
    * 3C. evaluateOpsiE3OnClosedCandle — 100% IDENTIK BIT-FOR-BIT dengan backend liveStrategyRunner.ts!
-   * - Filter Tren EMA200: BUY hanya di atas EMA200, SELL hanya di bawah EMA200.
-   * - Konfirmasi Candlestick: Rejection >=35% / Pin Bar / Engulfing / RBS-SBR Retest di SNR.
-   * - Cooldown 48 jam di level SNR yang baru kena SL (radius max($5, 2x ATR14)).
-   * - SL Adaptif 2.5x ATR(14) (min 15p, max 250p) + Fixed TP RR 1:1.0 (tanpa intervensi saat running!).
-   * - Skip jam rawan News Overlap 12:00-15:59 UTC (19:00-22:59 WIB).
+   * - Filter Tren EMA200 + Konfirmasi Candlestick di SNR (touch tolerance dinamis mengikuti Daily Range ADR-14!).
+   * - Cooldown SL 48 Jam (radius adaptif ADR/ATR).
+   * - SL & TP DINAMIS mengikuti Garis SNR + Daily Range (ADR-14): RR TIDAK FLAT (>= 1:1.0), TP & SL <= $50 (500p).
    */
   function evaluateOpsiE3OnClosedCandle(params) {
     const c = params.candle;
@@ -873,6 +960,7 @@
     const snrLevels = params.snrLevels;
     const ema200Val = Number(params.ema200Val || 0);
     const atr14Val = Number(params.atr14Val || 1.5);
+    const adr14Val = Number(params.adr14Val || Math.max(4.0, atr14Val * 6));
     const hasBuy = Boolean(params.hasBuy);
     const hasSell = Boolean(params.hasSell);
     const recentSl = params.recentSl || [];
@@ -895,20 +983,21 @@
     const targetS = belowS[0] || allSupports[0];
     const targetR = aboveR[0] || allResistances[0];
 
+    const touchTol = Math.max(0.8, Math.min(3.5, adr14Val * 0.12));
     const sess = getXauusdSession(c.time);
     const out = [];
     let activeCount = (hasBuy ? 1 : 0) + (hasSell ? 1 : 0);
 
-    // 1. BUY LIMIT (c.close > EMA200 + Konfirmasi Support / RBS Retest + Bebas Cooldown SL 48J)
+    // 1. BUY LIMIT
     if (!hasBuy && activeCount < 2 && Number(c.close) > ema200Val && targetS) {
       const lowerWick = Math.min(c.open, c.close) - c.low;
       const lowerWickRatio = lowerWick / range;
       const isBullish = c.close > c.open;
 
-      const isTouchSupport = c.low <= targetS.basePrice + 2.5 && c.close >= targetS.basePrice - 2.5;
+      const isTouchSupport = c.low <= targetS.basePrice + touchTol && c.close >= targetS.basePrice - touchTol;
       const isRejection = lowerWickRatio >= 0.35;
       const isHammer = lowerWickRatio >= 0.30 && c.close >= c.low + range * 0.40;
-      const isEngulfing = prev && isBullish && prev.close < prev.open && c.close >= prev.open && c.low <= targetS.basePrice + 2.0;
+      const isEngulfing = prev && isBullish && prev.close < prev.open && c.close >= prev.open && c.low <= targetS.basePrice + touchTol;
 
       let buyEntry = null;
       let snrName = targetS.name;
@@ -916,16 +1005,16 @@
 
       if (isTouchSupport && (isRejection || isHammer || isEngulfing)) {
         const dist = c.close - targetS.basePrice;
-        buyEntry = dist > 0 && dist < 1.0 ? Number((c.close - 2.0).toFixed(2)) : Number(targetS.basePrice.toFixed(2));
+        buyEntry = dist > 0 && dist < 1.0 ? Number((c.close - Math.min(2.0, adr14Val * 0.1)).toFixed(2)) : Number(targetS.basePrice.toFixed(2));
         patternLabel = isHammer ? 'Bullish Pin Bar' : isEngulfing ? 'Bullish Engulfing' : 'Support Rejection';
-      } else if (targetR && prev && prev.close > targetR.basePrice + 0.5 && c.low <= targetR.basePrice + 1.5 && c.close >= targetR.basePrice - 1.0) {
+      } else if (targetR && prev && prev.close > targetR.basePrice + 0.5 && c.low <= targetR.basePrice + touchTol * 0.6 && c.close >= targetR.basePrice - touchTol * 0.4) {
         buyEntry = Number(targetR.basePrice.toFixed(2));
         snrName = targetR.name;
         patternLabel = 'RBS Retest';
       }
 
-      if (buyEntry !== null && !isOnSlCooldown48h(recentSl, 'BUY', buyEntry, Number(c.time), atr14Val)) {
-        const plan = buildAtrFixedTpSl('BUY', buyEntry, atr14Val);
+      if (buyEntry !== null && !isOnSlCooldown48h(recentSl, 'BUY', buyEntry, Number(c.time), adr14Val, atr14Val)) {
+        const plan = buildDynamicSnrAdrPlan('BUY', buyEntry, allSupports, allResistances, adr14Val, atr14Val);
         if (plan) {
           out.push({
             type: 'BUY',
@@ -941,22 +1030,23 @@
             rrRatio: plan.rrRatio,
             ema200: Number(ema200Val.toFixed(2)),
             atr14: Number(atr14Val.toFixed(2)),
+            adr14: Number(adr14Val.toFixed(2)),
           });
           activeCount++;
         }
       }
     }
 
-    // 2. SELL LIMIT (c.close < EMA200 + Konfirmasi Resistance / SBR Retest + Bebas Cooldown SL 48J)
+    // 2. SELL LIMIT
     if (!hasSell && activeCount < 2 && Number(c.close) < ema200Val && targetR) {
       const upperWick = c.high - Math.max(c.open, c.close);
       const upperWickRatio = upperWick / range;
       const isBearish = c.close < c.open;
 
-      const isTouchResistance = c.high >= targetR.basePrice - 2.5 && c.close <= targetR.basePrice + 2.5;
+      const isTouchResistance = c.high >= targetR.basePrice - touchTol && c.close <= targetR.basePrice + touchTol;
       const isRejection = upperWickRatio >= 0.35;
       const isShootingStar = upperWickRatio >= 0.30 && c.close <= c.high - range * 0.40;
-      const isBearishEngulfing = prev && isBearish && prev.close > prev.open && c.close <= prev.open && c.high >= targetR.basePrice - 2.0;
+      const isBearishEngulfing = prev && isBearish && prev.close > prev.open && c.close <= prev.open && c.high >= targetR.basePrice - touchTol;
 
       let sellEntry = null;
       let snrName = targetR.name;
@@ -964,16 +1054,16 @@
 
       if (isTouchResistance && (isRejection || isShootingStar || isBearishEngulfing)) {
         const dist = targetR.basePrice - c.close;
-        sellEntry = dist > 0 && dist < 1.0 ? Number((c.close + 2.0).toFixed(2)) : Number(targetR.basePrice.toFixed(2));
+        sellEntry = dist > 0 && dist < 1.0 ? Number((c.close + Math.min(2.0, adr14Val * 0.1)).toFixed(2)) : Number(targetR.basePrice.toFixed(2));
         patternLabel = isShootingStar ? 'Shooting Star' : isBearishEngulfing ? 'Bearish Engulfing' : 'Resistance Rejection';
-      } else if (targetS && prev && prev.close < targetS.basePrice - 0.5 && c.high >= targetS.basePrice - 1.5 && c.close <= targetS.basePrice + 1.0) {
+      } else if (targetS && prev && prev.close < targetS.basePrice - 0.5 && c.high >= targetS.basePrice - touchTol * 0.6 && c.close <= targetS.basePrice + touchTol * 0.4) {
         sellEntry = Number(targetS.basePrice.toFixed(2));
         snrName = targetS.name;
         patternLabel = 'SBR Retest';
       }
 
-      if (sellEntry !== null && !isOnSlCooldown48h(recentSl, 'SELL', sellEntry, Number(c.time), atr14Val)) {
-        const plan = buildAtrFixedTpSl('SELL', sellEntry, atr14Val);
+      if (sellEntry !== null && !isOnSlCooldown48h(recentSl, 'SELL', sellEntry, Number(c.time), adr14Val, atr14Val)) {
+        const plan = buildDynamicSnrAdrPlan('SELL', sellEntry, allSupports, allResistances, adr14Val, atr14Val);
         if (plan) {
           out.push({
             type: 'SELL',
@@ -989,6 +1079,7 @@
             rrRatio: plan.rrRatio,
             ema200: Number(ema200Val.toFixed(2)),
             atr14: Number(atr14Val.toFixed(2)),
+            adr14: Number(adr14Val.toFixed(2)),
           });
         }
       }
@@ -1002,7 +1093,8 @@
     calculateMarginUsedLot,
     computeEma200Series,
     computeAtr14Series,
-    buildAtrFixedTpSl,
+    computeAdr14Series,
+    buildDynamicSnrAdrPlan,
     calculateSNRLevels,
     createFastSnrTracker,
     calculateBestSNRTpSl,

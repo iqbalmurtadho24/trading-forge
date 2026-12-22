@@ -15,6 +15,7 @@ import {
   type TradeRecord,
 } from '../src/engine/snrEngine.js';
 import {
+  computeAdr14Series,
   computeAtr14Series,
   computeEma200Series,
   evaluateOpsiE3OnClosedCandle,
@@ -263,13 +264,29 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     const validUtcTs = Math.floor(Date.UTC(2026, 11, 21, 8, 0, 0) / 1000);
     const newsUtcTs = Math.floor(Date.UTC(2026, 11, 21, 13, 30, 0) / 1000);
 
-    // Opsi 1 Guard: SL > 250p MUST be rejected (409)
+    // Guard: SL > 500p ($50.00) MUST be rejected (409)
     const jumboSlRes = await app.inject({
       method: 'POST',
       url: `/api/v1/accounts/${mt5Id}/signals`,
-      payload: { orderType: 'BUY_LIMIT', entryPrice: 3610, stopLoss: 3570, takeProfit: 3650, lot: 2.0, signalTime: validUtcTs },
+      payload: { orderType: 'BUY_LIMIT', entryPrice: 3610, stopLoss: 3550, takeProfit: 3670, lot: 2.0, signalTime: validUtcTs },
     });
     expect(jumboSlRes.statusCode).toBe(409);
+
+    // Guard: TP > 500p ($50.00) MUST be rejected (409)
+    const jumboTpRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/accounts/${mt5Id}/signals`,
+      payload: { orderType: 'BUY_LIMIT', entryPrice: 3610, stopLoss: 3590, takeProfit: 3670, lot: 2.0, signalTime: validUtcTs },
+    });
+    expect(jumboTpRes.statusCode).toBe(409);
+
+    // Guard: RR < 1:1 (TP < SL) MUST be rejected (409)
+    const lowRrRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/accounts/${mt5Id}/signals`,
+      payload: { orderType: 'BUY_LIMIT', entryPrice: 3610, stopLoss: 3590, takeProfit: 3620, lot: 2.0, signalTime: validUtcTs },
+    });
+    expect(lowRrRes.statusCode).toBe(409);
 
     // Opsi 1 Guard: News Overlap 12:00-15:59 UTC MUST be rejected (409)
     const newsRes = await app.inject({
@@ -552,11 +569,14 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     const sliceClosed = candles.slice(0, closedIdx + 1);
     const beEma = computeEma200Series(sliceClosed)[closedIdx];
     const beAtr = computeAtr14Series(sliceClosed)[closedIdx];
+    const beAdr = computeAdr14Series(sliceClosed)[closedIdx];
     const feEma = TF.computeEma200Series(sliceClosed)[closedIdx];
     const feAtr = TF.computeAtr14Series(sliceClosed)[closedIdx];
+    const feAdr = TF.computeAdr14Series(sliceClosed)[closedIdx];
 
     expect(beEma).toBeCloseTo(feEma, 8);
     expect(beAtr).toBeCloseTo(feAtr, 8);
+    expect(beAdr).toBeCloseTo(feAdr, 8);
 
     const beSnr = detectSnrLevels(sliceClosed);
     const feSnr = TF.calculateSNRLevels(sliceClosed);
@@ -568,6 +588,7 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       snrLevels: beSnr,
       ema200Val: beEma,
       atr14Val: beAtr,
+      adr14Val: beAdr,
       hasBuy: false,
       hasSell: false,
       recentSl: [],
@@ -579,6 +600,7 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       snrLevels: feSnr,
       ema200Val: feEma,
       atr14Val: feAtr,
+      adr14Val: feAdr,
       hasBuy: false,
       hasSell: false,
       recentSl: [],
@@ -592,6 +614,9 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     expect(beSignals[0].takeProfit).toBe(feSignals[0].takeProfit);
     expect(beSignals[0].riskPips).toBe(feSignals[0].riskPips);
     expect(beSignals[0].rewardPips).toBe(feSignals[0].rewardPips);
+    expect(beSignals[0].rrRatio).toBeGreaterThanOrEqual(1.0);
+    expect(beSignals[0].riskPips).toBeLessThanOrEqual(500);
+    expect(beSignals[0].rewardPips).toBeLessThanOrEqual(500);
 
     // Verify 48h SL Cooldown blocks re-entry at the exact same level in BOTH backend & frontend!
     const recentSl = [{ type: 'BUY' as const, price: beSignals[0].entryPrice, time: validTs - 3600 * 6 }];
@@ -601,6 +626,7 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       snrLevels: beSnr,
       ema200Val: beEma,
       atr14Val: beAtr,
+      adr14Val: beAdr,
       hasBuy: false,
       hasSell: false,
       recentSl,
@@ -611,6 +637,7 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       snrLevels: feSnr,
       ema200Val: feEma,
       atr14Val: feAtr,
+      adr14Val: feAdr,
       hasBuy: false,
       hasSell: false,
       recentSl,

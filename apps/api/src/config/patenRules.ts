@@ -19,17 +19,18 @@ export const PATEN_RULES = Object.freeze({
   showSNRBufferZone: false,      // Garis Tunggal Bersih (Baku)
   innerBufferPips: 10,
   outerBufferPips: 25,
-  emaTrendPeriod: 200,           // Opsi E3: Filter Tren EMA200 (BUY > EMA200, SELL < EMA200)
-  atrPeriod: 14,                 // Opsi E3: ATR(14) H1 untuk SL adaptif lintas era harga emas
-  atrSlMultiplier: 2.5,          // Opsi E3: SL = 2.5x ATR(14) (min 15p, max 250p)
-  fixedRrRatio: 1.0,             // Opsi E3: Fixed TP = 1.0x SL (RR 1:1.0 — WR 55.45%, PF 1.27, Max Consec SL 7X)
-  slCooldownHours: 48,           // Opsi E3: Cooldown 48 jam di level SNR yang baru kena SL (radius max($5, 2x ATR))
-  requireCandleConfirmation: true, // Opsi E3: Wajib konfirmasi Rejection >=35% / PinBar / Engulfing / RBS-SBR Retest
-  maxSlPips: 250,                // Opsi E3: Batas atas SL maksimal 250 pips ($25.00)
-  maxSlDist: 25.0,               // $25.00 di XAUUSD (1 pip = $0.10)
-  maxTpSlPips: 500,
-  maxTpSlDist: 50.0,             // $50.00 di XAUUSD (1 pip = $0.10)
-  skipPlacementHoursUtc: Object.freeze([12, 13, 14, 15]), // Opsi E3: Jeda pasang limit 12:00-15:59 UTC (19:00-22:59 WIB)
+  emaTrendPeriod: 200,           // Filter Tren EMA200 (BUY > EMA200, SELL < EMA200)
+  atrPeriod: 14,                 // ATR(14) H1 untuk skalasi volatilitas
+  adrPeriodDays: 14,             // Daily Range dinamis rata-rata 14 hari selesai (ADR-14)
+  dynamicSnrAdrMode: true,       // SL/TP & RR DINAMIS mengikuti garis SNR + Daily Range (tidak flat!)
+  slCooldownHours: 48,           // Cooldown 48 jam di level SNR yang baru kena SL (radius adaptif ADR/ATR)
+  requireCandleConfirmation: true, // Wajib konfirmasi Rejection >=35% / PinBar / Engulfing / RBS-SBR Retest
+  maxSlPips: 500,                // Plafon maksimal SL = $50.00 (500 pips / 50 poin XAUUSD)
+  maxSlDist: 50.0,               // $50.00 di XAUUSD (1 pip = $0.10)
+  maxTpSlPips: 500,              // Plafon maksimal TP & SL = $50.00 (500 pips / 50 poin XAUUSD)
+  maxTpSlDist: 50.0,             // $50.00 di XAUUSD
+  maxDynamicRR: 1.8,             // Rentang RR dinamis 1:1.0 s/d 1:1.8 mengikuti SNR & Daily Range
+  skipPlacementHoursUtc: Object.freeze([12, 13, 14, 15]), // Jeda pasang limit 12:00-15:59 UTC (19:00-22:59 WIB)
   noRunningTpSlIntervention: true, // Wajib Fixed TP/SL: DILARANG BE/trailing/geser TP-SL saat posisi sudah running!
   minRR: 1.0,
   maxRR: 3.0,

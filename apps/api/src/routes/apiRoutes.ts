@@ -1120,18 +1120,32 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
       ? (rawType.includes('SELL') ? 'SELL_LIMIT' : 'BUY_LIMIT')
       : rawType;
 
-    // Aturan Paten Opsi 1 (Pra-Entry):
-    // 1. Tolak SL Jumbo > 250 pips ($25.00)
+    // Aturan Paten Dinamis (SNR + Daily Range ADR-14):
+    // 1. Batas plafon SL & TP maksimal 500 pips ($50.00 / 50 poin XAUUSD) dan wajib RR >= 1:1
     // 2. Jeda pemasangan pending order baru saat News Overlap 12:00-15:59 UTC (19:00-22:59 WIB)
     // 3. Maksimal 2 posisi/sinyal aktif dengan ARAH BERBEDA (maks 1 BUY + 1 SELL)
     if (action === 'ORDER_CREATE') {
       const entryP = Number(body.entryPrice || 0);
       const slP = Number(body.stopLoss || 0);
+      const tpP = Number(body.takeProfit || 0);
       const slPips = entryP > 0 && slP > 0 ? Math.round(Math.abs(entryP - slP) * 10) : 0;
-      if (slPips > PATEN_RULES.maxSlPips) {
+      const tpPips = entryP > 0 && tpP > 0 ? Math.round(Math.abs(tpP - entryP) * 10) : 0;
+      if (slPips > PATEN_RULES.maxTpSlPips) {
         return reply.code(409).send({
           success: false,
-          error: `Ditolak (Aturan Paten Opsi 1): Jarak SL ${slPips}p melebihi batas maksimal ${PATEN_RULES.maxSlPips}p ($${PATEN_RULES.maxSlDist.toFixed(2)}).`,
+          error: `Ditolak (Aturan Paten): Jarak SL ${slPips}p melebihi plafon maksimal ${PATEN_RULES.maxTpSlPips}p ($${PATEN_RULES.maxTpSlDist.toFixed(2)}).`,
+        });
+      }
+      if (tpPips > PATEN_RULES.maxTpSlPips) {
+        return reply.code(409).send({
+          success: false,
+          error: `Ditolak (Aturan Paten): Jarak TP ${tpPips}p melebihi plafon maksimal ${PATEN_RULES.maxTpSlPips}p ($${PATEN_RULES.maxTpSlDist.toFixed(2)}).`,
+        });
+      }
+      if (slPips > 0 && tpPips > 0 && tpPips < slPips) {
+        return reply.code(409).send({
+          success: false,
+          error: `Ditolak (Aturan Paten): Rasio R:R wajib minimal 1:1 (TP ${tpPips}p < SL ${slPips}p).`,
         });
       }
 
