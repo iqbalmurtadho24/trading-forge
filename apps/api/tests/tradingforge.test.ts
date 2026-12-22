@@ -22,6 +22,7 @@ import {
   evaluateOpsiE3OnClosedCandle,
   runLiveAutoEntryForAccount,
 } from '../src/engine/liveStrategyRunner.js';
+import { processInternalAccountTick } from '../src/engine/internalLiveFeed.js';
 import { PATEN_RULES } from '../src/config/patenRules.js';
 
 const tempFiles: string[] = [];
@@ -769,6 +770,115 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     expect(Number(queuedRow.entry_price)).toBe(feSignals[0].entryPrice);
     expect(Number(queuedRow.stop_loss)).toBe(feSignals[0].stopLoss);
     expect(Number(queuedRow.take_profit)).toBe(feSignals[0].takeProfit);
+
+    await app.close();
+    db.close();
+  });
+
+  it('runs Internal Chart realtime live tick, F6-B auto-entry, virtual LIMIT fill -> TP lifecycle with ZERO MetaTrader accounts', async () => {
+    const dbPath = makeTempDbPath();
+    const db = getDb(dbPath);
+    const app = await buildServer({ db, enableCron: false });
+
+    // Confirm ZERO MetaTrader accounts exist (only built-in acc_internal_sim)
+    const accRes = await app.inject({ method: 'GET', url: '/api/v1/accounts' });
+    expect(accRes.json().accounts).toHaveLength(0);
+    expect(accRes.json().internalAccount.id).toBe('acc_internal_sim');
+
+    // Seed 260 H1 candles into internal_charts with a crisp F6-B BUY_LIMIT setup at closed bar 258
+    const startTs = Math.floor(Date.UTC(2026, 4, 1, 0, 0, 0) / 1000);
+    const candles: Candle[] = [];
+    for (let i = 0; i < 260; i++) {
+      const t = startTs + i * 3600;
+      const wave = Math.sin(i / 6) * 8;
+      const base = 3200 + i * 0.7 + wave;
+      const o = Number(base.toFixed(2));
+      const c = Number((base + (i % 2 === 0 ? 2.4 : -1.2)).toFixed(2));
+      const h = Number((Math.max(o, c) + 3.0).toFixed(2));
+      const l = Number((Math.min(o, c) - 3.0).toFixed(2));
+      candles.push({ time: t, open: o, high: h, low: l, close: c, volume: 100 });
+    }
+    const closedIdx = 258;
+    const preSnr = detectSnrLevels(candles.slice(0, closedIdx));
+    const s1 = preSnr.filter((x) => x.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice)[0];
+    const preEma20 = computeEma200Series(candles.slice(0, closedIdx), 20)[closedIdx - 1];
+    const preEma50 = computeEma200Series(candles.slice(0, closedIdx), 50)[closedIdx - 1];
+    const preEma200 = computeEma200Series(candles.slice(0, closedIdx), 200)[closedIdx - 1];
+    const closeAbove = Math.max(s1.basePrice + 6.0, preEma20 + 4.5, preEma50 + 4.5, preEma200 + 4.5);
+    const validTs = Math.floor(Date.UTC(2026, 4, 14, 8, 0, 0) / 1000); // Thursday 08:00 UTC
+    candles[closedIdx] = {
+      time: validTs,
+      open: Number((closeAbove - 1.5).toFixed(2)),
+      high: Number((closeAbove + 0.8).toFixed(2)),
+      low: Number((s1.basePrice - 0.4).toFixed(2)),
+      close: Number(closeAbove.toFixed(2)),
+      volume: 250,
+    };
+    candles[259] = {
+      time: validTs + 3600,
+      open: candles[closedIdx].close,
+      high: candles[closedIdx].close + 1,
+      low: candles[closedIdx].close - 0.5,
+      close: candles[closedIdx].close + 0.5,
+      volume: 10,
+    };
+
+    const stmt = db.prepare(
+      `INSERT OR REPLACE INTO internal_charts (symbol, timeframe, time, open, high, low, close, volume, source)
+       VALUES ('XAUUSD', '1h', ?, ?, ?, ?, ?, ?, 'Test')`
+    );
+    db.exec('BEGIN');
+    for (const c of candles) stmt.run(c.time, c.open, c.high, c.low, c.close, c.volume || 0);
+    db.exec('COMMIT');
+    db.prepare(
+      `INSERT OR REPLACE INTO internal_chart_meta (symbol, timeframe, source_label, bars_count, first_time, last_time, updated_at)
+       VALUES ('XAUUSD', '1h', 'Test', ?, ?, ?, ?)`
+    ).run(candles.length, candles[0].time, candles[candles.length - 1].time, validTs + 3600);
+
+    // 1. Live tick above entry -> updates live H1 bar, sets acc_internal_sim ONLINE, and queues F6-B BUY_LIMIT automatically!
+    const tick1 = await processInternalAccountTick(
+      db,
+      { symbol: 'XAUUSD', bid: Number((closeAbove + 0.6).toFixed(2)), ask: Number((closeAbove + 0.85).toFixed(2)), source: 'Gold-API Spot Live', timestamp: validTs + 3700 },
+      validTs + 3700
+    );
+    expect(tick1.updated).toBe(true);
+    expect(tick1.queued).toBe(1);
+
+    const sig = db.prepare("SELECT * FROM signals WHERE account_id = 'acc_internal_sim' ORDER BY created_at DESC LIMIT 1").get() as Record<string, any>;
+    expect(sig.order_type).toBe('BUY_LIMIT');
+    expect(sig.status).toBe('QUEUED');
+
+    // Verify /live-tick endpoint reports acc_internal_sim ONLINE with real bid & live lastBar
+    db.prepare("UPDATE mt_accounts SET last_heartbeat_at = ? WHERE id = 'acc_internal_sim'").run(Math.floor(Date.now() / 1000));
+    const liveTickRes = await app.inject({ method: 'GET', url: '/api/v1/accounts/acc_internal_sim/live-tick' });
+    expect(liveTickRes.json().status).toBe('ONLINE');
+    expect(liveTickRes.json().bid).toBeCloseTo(closeAbove + 0.6, 2);
+
+    // 2. Price drops to touch BUY_LIMIT entry -> fills into RUNNING virtual position!
+    const entryP = Number(sig.entry_price);
+    const tpP = Number(sig.take_profit);
+    const tick2 = await processInternalAccountTick(
+      db,
+      { symbol: 'XAUUSD', bid: entryP, ask: Number((entryP + 0.25).toFixed(2)), source: 'Gold-API Spot Live', timestamp: validTs + 3760 },
+      validTs + 3760
+    );
+    expect(tick2.filled).toBe(1);
+
+    // 3. Price rallies to hit fixed TP -> closes trade, updates equity, records TP in trades journal!
+    const tick3 = await processInternalAccountTick(
+      db,
+      { symbol: 'XAUUSD', bid: Number((tpP + 0.5).toFixed(2)), ask: Number((tpP + 0.75).toFixed(2)), source: 'Gold-API Spot Live', timestamp: validTs + 3820 },
+      validTs + 3820
+    );
+    expect(tick3.closed).toBe(1);
+
+    const closedTrade = db.prepare("SELECT * FROM trades WHERE account_id = 'acc_internal_sim' AND result = 'TP'").get() as Record<string, any>;
+    expect(closedTrade).toBeTruthy();
+    expect(Number(closedTrade.pnl)).toBeGreaterThan(0);
+
+    const updatedAcc = db.prepare("SELECT balance, equity FROM mt_accounts WHERE id = 'acc_internal_sim'").get() as { balance: number; equity: number };
+    expect(updatedAcc.balance).toBeGreaterThan(100000);
+    expect(updatedAcc.equity).toBe(updatedAcc.balance);
 
     await app.close();
     db.close();

@@ -92,7 +92,7 @@ function mapAccountRow(db: SqliteDB, row: Record<string, any>) {
     executionEnabled: row.execution_enabled === 1,
     recoveryEnabled: row.recovery_enabled === 1,
     operationMode: String(row.operation_mode || 'NORMAL'),
-    status: isInternal ? 'INTERNAL' : status,
+    status: isInternal ? (lastHb > 0 && ageSec <= staleSec ? 'ONLINE' : 'INTERNAL') : status,
     lastHeartbeatAt: lastHb,
     lastHeartbeatAgeSec: ageSec,
     recommendedLot: calculateMarginUsedLot(Number(row.equity || row.balance || 10000), Number(row.leverage || 100)),
@@ -1195,6 +1195,32 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
     );
 
     if (action === 'ORDER_CREATE') {
+      // Untuk Internal Chart: langsung sinkronkan ke orders_json agar langsung tampil di Chart & diproses tick realtime
+      if (accountId === 'acc_internal_sim') {
+        const freshPending = db
+          .prepare(
+            `SELECT * FROM signals
+             WHERE account_id = 'acc_internal_sim' AND action = 'ORDER_CREATE'
+               AND status IN ('QUEUED', 'DISPATCHED', 'SENT')
+             ORDER BY created_at ASC`
+          )
+          .all() as Array<Record<string, any>>;
+        const syncedOrders = freshPending.map((sig) => ({
+          ticket: Number(sig.ticket || 0),
+          id: sig.id,
+          symbol: String(sig.symbol || acc.chart_symbol || 'XAUUSD'),
+          type: String(sig.order_type || 'BUY_LIMIT'),
+          volume: Number(sig.lot || 0.01),
+          openPrice: Number(sig.entry_price || 0),
+          sl: Number(sig.stop_loss || 0),
+          tp: Number(sig.take_profit || 0),
+          magic: PATEN_RULES.defaultMagicNumber,
+          expiresAt: Number(sig.expires_at || 0),
+          comment: String(sig.note || 'TradingForge F6-B Internal'),
+        }));
+        db.prepare("UPDATE mt_accounts SET orders_json = ? WHERE id = 'acc_internal_sim'").run(JSON.stringify(syncedOrders));
+      }
+
       const msg = formatOrderNotification({
         eventType: 'PENDING_ORDER',
         symbol: String(body.symbol || acc.chart_symbol || 'XAUUSD'),
@@ -1204,7 +1230,7 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
         takeProfit: Number(body.takeProfit || 0),
         lot,
         equity: Number(acc.equity || acc.balance || 0),
-        broker: String(acc.broker || 'MetaQuotes Ltd.'),
+        broker: String(acc.broker || 'Realtime Spot Feed'),
         server: String(acc.server || '-'),
         platform: String(acc.platform || 'MT5'),
         login: Number(acc.login || 0),
@@ -1215,6 +1241,14 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
       });
       void dispatchAccountNotification(db, accountId, 'PENDING_ORDER', msg);
     } else if (action === 'ORDER_CANCEL' || action === 'ORDER_CANCEL_ALL') {
+      if (accountId === 'acc_internal_sim') {
+        db.prepare(
+          `UPDATE signals SET status = 'CANCELLED', updated_at = ?
+           WHERE account_id = 'acc_internal_sim' AND action = 'ORDER_CREATE'
+             AND status IN ('QUEUED', 'DISPATCHED', 'SENT')`
+        ).run(now);
+        db.prepare("UPDATE mt_accounts SET orders_json = '[]' WHERE id = 'acc_internal_sim'").run();
+      }
       const msg = formatOrderNotification({
         eventType: 'ORDER_CANCEL',
         symbol: String(body.symbol || acc.chart_symbol || 'XAUUSD'),

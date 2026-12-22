@@ -15,6 +15,7 @@ import {
 } from './engine/notifications.js';
 import { autoUpdateInternalChartsFromInternet } from './engine/chartAutoSync.js';
 import { runLiveAutoEntryForAllOnlineAccounts } from './engine/liveStrategyRunner.js';
+import { pollInternalRealtimeFeed } from './engine/internalLiveFeed.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -134,9 +135,16 @@ export async function buildServer(opts: ServerOptions = {}): Promise<FastifyInst
       void autoUpdateInternalChartsFromInternet(db).catch(() => {});
     });
 
+    // 3. Realtime Live Spot Feed + Virtual Execution & F6-B Auto-Entry untuk Internal Chart (tiap 4 detik, aktif 24/7 meski 0 akun MT4/MT5!)
+    void pollInternalRealtimeFeed(db).catch(() => {});
+    const internalLiveInterval = setInterval(() => {
+      void pollInternalRealtimeFeed(db).catch(() => {});
+    }, 4000);
+
     app.addHook('onClose', async () => {
       task.stop();
       hourlyChartSyncTask.stop();
+      clearInterval(internalLiveInterval);
     });
   }
 

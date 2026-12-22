@@ -435,9 +435,9 @@ async function loadAccounts(silent = false) {
     }
   }
 
-  const validIds = new Set([...S.accounts.map((a) => a.id), ...(S.internalAccount ? [S.internalAccount.id] : [])]);
+  const validIds = new Set([...(S.internalAccount ? [S.internalAccount.id] : []), ...S.accounts.map((a) => a.id)]);
   if (!S.activeAccountId || !validIds.has(S.activeAccountId)) {
-    S.activeAccountId = S.accounts[0]?.id || S.internalAccount?.id || null;
+    S.activeAccountId = S.internalAccount?.id || S.accounts[0]?.id || null;
   }
 
   renderAccountStripAndSidebar();
@@ -460,7 +460,28 @@ function renderAccountStripAndSidebar() {
 
   const nav = document.getElementById('account-navtabs');
   if (nav) {
+    const internalTabHtml = S.internalAccount
+      ? (() => {
+          const ia = S.internalAccount;
+          const active = S.activeAccountId === 'acc_internal_sim';
+          const isLive = ia.status === 'ONLINE';
+          const dotColor = isLive ? 'bg-emerald-500 animate-pulse' : 'bg-sky-400';
+          const execPill =
+            !S.globalKillSwitch && ia.executionEnabled
+              ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[9px] font-bold">ON</span>'
+              : '<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 text-[9px] font-bold">OFF</span>';
+          return `<button type="button" onclick="selectAccount('acc_internal_sim')" title="Internal Chart Realtime (Bergerak Live & Kirim Sinyal F6-B Otomatis Tanpa MetaTrader)" class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border tf-border bg-[var(--surface)] text-xs cursor-pointer transition ${active ? 'acct-pill-active' : 'hover:border-sky-500/50'}">
+            <span class="px-1.5 py-0.5 rounded font-mono-num text-[10px] font-bold bg-sky-500/20 text-sky-400">DB</span>
+            <span class="font-bold whitespace-nowrap">Internal Chart</span>
+            <span class="w-1.5 h-1.5 rounded-full ${dotColor}" title="${isLive ? 'Realtime Live Feed' : 'Internal DB'}"></span>
+            ${isLive ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[9px] font-bold">LIVE</span>' : ''}
+            ${execPill}
+          </button>`;
+        })()
+      : '';
+
     nav.innerHTML =
+      internalTabHtml +
       S.accounts
         .map((a) => {
           const active = a.id === S.activeAccountId;
@@ -484,12 +505,6 @@ function renderAccountStripAndSidebar() {
           </button>`;
         })
         .join('') +
-      (S.internalAccount
-        ? `<button type="button" onclick="selectAccount('acc_internal_sim')" title="Mode Database Chart Internal (Backtest & Open Posisi tanpa koneksi MT4/MT5)" class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border tf-border bg-[var(--surface)] text-xs cursor-pointer transition ${S.activeAccountId === 'acc_internal_sim' ? 'acct-pill-active' : 'hover:border-sky-500/50'}">
-            <span class="px-1.5 py-0.5 rounded font-mono-num text-[10px] font-bold bg-sky-500/20 text-sky-400">DB</span>
-            <span class="font-bold whitespace-nowrap">Internal Chart</span>
-          </button>`
-        : '') +
       `<button type="button" onclick="openAddAccountModal()" title="Tambah Akun MT4/MT5" class="shrink-0 w-7 h-7 rounded-xl border tf-border tf-surface-2 hover:border-amber-500 flex items-center justify-center text-xs font-bold cursor-pointer"><i class="bi bi-plus-lg"></i></button>`;
   }
 
@@ -3293,32 +3308,49 @@ async function renderKoneksiPage(stage, acc) {
     ${S.koneksiSubTab === 'ea' ? `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
         <div class="lg:col-span-7 tf-surface rounded-2xl p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="font-heading font-bold text-sm">Koneksi EA — ${esc(acc.label)} (${esc(acc.platform)} #${esc(acc.login)})</h3>
-            ${acc.isLegacyKeyCompatible ? '<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold text-[10px]">Kompatibel API Key Lama</span>' : ''}
-          </div>
-          <div class="space-y-2">
-            <div>
-              <div class="tf-text-muted mb-1">Endpoint URL (Masukkan di WebRequest MT4/MT5):</div>
-              <div class="flex gap-2">
-                <input readonly value="${esc(origin)}/api.php" class="flex-1 px-3 py-2 rounded-xl tf-surface-2 font-mono-num">
-                <button type="button" onclick="copyText('${esc(origin)}/api.php')" class="px-3 py-2 rounded-xl tf-surface-2 font-bold cursor-pointer">Salin</button>
+          ${acc.isInternal ? `
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-heading font-bold text-sm">Realtime Internal Chart Feed — Aktif 24/7 Tanpa MetaTrader</h3>
+              <span class="px-2 py-0.5 rounded-lg ${acc.status === 'ONLINE' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-sky-500/15 text-sky-400'} font-bold text-[10px]">${acc.status === 'ONLINE' ? '● LIVE REALTIME' : 'INTERNAL DB'}</span>
+            </div>
+            <p class="tf-text-muted leading-relaxed">Mode <strong>Internal Chart</strong> terhubung otomatis ke feed harga spot realtime (<strong>${esc(acc.server || 'Gold-API Spot Live / Yahoo Live')}</strong>) sehingga candle H1 terus bergerak, mengeksekusi simulasi order virtual (PENDING → RUNNING → TP/SL), dan mengirim sinyal <strong>SOP Paten F6-B</strong> secara otomatis ke WhatsApp &amp; Telegram meski <strong>0 akun MT4/MT5</strong> terkoneksi.</p>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div class="p-2.5 rounded-xl tf-surface-2"><div class="tf-text-muted text-[10px]">Sumber Feed Live</div><div class="font-bold text-emerald-400 mt-0.5 truncate">${esc(acc.server || 'Spot Realtime')}</div></div>
+              <div class="p-2.5 rounded-xl tf-surface-2"><div class="tf-text-muted text-[10px]">Harga Live (Bid / Ask)</div><div class="font-mono-num font-bold mt-0.5">${acc.bid > 0 ? `$${acc.bid.toFixed(2)} / $${acc.ask.toFixed(2)}` : 'Menunggu tick...'}</div></div>
+              <div class="p-2.5 rounded-xl tf-surface-2"><div class="tf-text-muted text-[10px]">Auto-Sinyal F6-B</div><div class="font-bold mt-0.5 ${acc.executionEnabled && !S.globalKillSwitch ? 'text-emerald-400' : 'text-rose-400'}">${acc.executionEnabled && !S.globalKillSwitch ? 'AKTIF (ON)' : 'DIJEDA (OFF)'}</div></div>
+            </div>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="button" onclick="S.koneksiSubTab='notif'; renderCurrentPage();" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer"><i class="bi bi-bell-fill mr-1"></i>Atur Routing WA &amp; Telegram Internal →</button>
+              <button type="button" onclick="openAddAccountModal()" class="px-3 py-2 rounded-xl tf-surface-2 font-bold cursor-pointer"><i class="bi bi-plus-lg mr-1"></i>Tambah Akun MT4/MT5</button>
+            </div>
+          ` : `
+            <div class="flex items-center justify-between">
+              <h3 class="font-heading font-bold text-sm">Koneksi EA — ${esc(acc.label)} (${esc(acc.platform)} #${esc(acc.login)})</h3>
+              ${acc.isLegacyKeyCompatible ? '<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold text-[10px]">Kompatibel API Key Lama</span>' : ''}
+            </div>
+            <div class="space-y-2">
+              <div>
+                <div class="tf-text-muted mb-1">Endpoint URL (Masukkan di WebRequest MT4/MT5):</div>
+                <div class="flex gap-2">
+                  <input readonly value="${esc(origin)}/api.php" class="flex-1 px-3 py-2 rounded-xl tf-surface-2 font-mono-num">
+                  <button type="button" onclick="copyText('${esc(origin)}/api.php')" class="px-3 py-2 rounded-xl tf-surface-2 font-bold cursor-pointer">Salin</button>
+                </div>
+              </div>
+              <div>
+                <div class="tf-text-muted mb-1">API Key Akun:</div>
+                <div class="flex gap-2">
+                  <input readonly value="${esc(acc.apiKey || acc.apiKeyPrefix)}" class="flex-1 px-3 py-2 rounded-xl tf-surface-2 font-mono-num text-amber-400 font-bold">
+                  <button type="button" onclick="copyText('${esc(acc.apiKey || '')}')" class="px-3 py-2 rounded-xl tf-surface-2 font-bold cursor-pointer">Salin</button>
+                </div>
               </div>
             </div>
-            <div>
-              <div class="tf-text-muted mb-1">API Key Akun:</div>
-              <div class="flex gap-2">
-                <input readonly value="${esc(acc.apiKey || acc.apiKeyPrefix)}" class="flex-1 px-3 py-2 rounded-xl tf-surface-2 font-mono-num text-amber-400 font-bold">
-                <button type="button" onclick="copyText('${esc(acc.apiKey || '')}')" class="px-3 py-2 rounded-xl tf-surface-2 font-bold cursor-pointer">Salin</button>
-              </div>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="button" onclick="testPingEa('${esc(acc.id)}')" class="px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer"><i class="bi bi-wifi mr-1"></i>Test Ping EA</button>
+              <button type="button" onclick="rotateAccountKey('${esc(acc.id)}')" class="px-3 py-2 rounded-xl tf-surface-2 font-bold cursor-pointer"><i class="bi bi-arrow-clockwise mr-1"></i>Rotate API Key</button>
+              <a href="/api/v1/ea/download/mt5" class="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold"><i class="bi bi-download mr-1"></i>Unduh EA MT5 (.mq5)</a>
+              <a href="/api/v1/ea/download/mt4" class="px-3 py-2 rounded-xl bg-sky-600 text-white font-bold"><i class="bi bi-download mr-1"></i>Unduh EA MT4 (.mq4)</a>
             </div>
-          </div>
-          <div class="flex flex-wrap gap-2 pt-1">
-            <button type="button" onclick="testPingEa('${esc(acc.id)}')" class="px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer"><i class="bi bi-wifi mr-1"></i>Test Ping EA</button>
-            <button type="button" onclick="rotateAccountKey('${esc(acc.id)}')" class="px-3 py-2 rounded-xl tf-surface-2 font-bold cursor-pointer"><i class="bi bi-arrow-clockwise mr-1"></i>Rotate API Key</button>
-            <a href="/api/v1/ea/download/mt5" class="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold"><i class="bi bi-download mr-1"></i>Unduh EA MT5 (.mq5)</a>
-            <a href="/api/v1/ea/download/mt4" class="px-3 py-2 rounded-xl bg-sky-600 text-white font-bold"><i class="bi bi-download mr-1"></i>Unduh EA MT4 (.mq4)</a>
-          </div>
+          `}
         </div>
 
         <div class="lg:col-span-5 tf-surface rounded-2xl p-4 space-y-3">

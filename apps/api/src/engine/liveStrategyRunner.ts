@@ -466,13 +466,11 @@ export async function runLiveAutoEntryForAccount(
 
   const acc = db.prepare('SELECT * FROM mt_accounts WHERE id = ?').get(accountId) as Record<string, any> | undefined;
   if (!acc) return { evaluatedBarTime: 0, queued: 0 };
-  if (String(acc.platform || '') === 'INTERNAL' || String(acc.id) === 'acc_internal_sim') {
-    return { evaluatedBarTime: 0, queued: 0 };
-  }
   if (Number(acc.execution_enabled) !== 1) return { evaluatedBarTime: 0, queued: 0 };
 
+  const isInternal = String(acc.platform || '') === 'INTERNAL' || String(acc.id) === 'acc_internal_sim';
   const symbol = String(acc.chart_symbol || 'XAUUSD').toUpperCase();
-  const useDatabase = String(acc.chart_source || 'BROKER').toUpperCase() === 'DATABASE';
+  const useDatabase = isInternal || String(acc.chart_source || 'BROKER').toUpperCase() === 'DATABASE';
 
   // Muat hingga 2.000 bar H1 terakhir agar EMA200, ADR14, & SNR 1500 bar 100% matang
   let candles: Candle[] = [];
@@ -632,8 +630,8 @@ export async function runLiveAutoEntryForAllOnlineAccounts(db: SqliteDB): Promis
   const rows = db
     .prepare(
       `SELECT id FROM mt_accounts
-       WHERE platform != 'INTERNAL' AND id != 'acc_internal_sim'
-         AND execution_enabled = 1 AND status = 'ONLINE'`
+       WHERE execution_enabled = 1
+         AND (status = 'ONLINE' OR id = 'acc_internal_sim' OR platform = 'INTERNAL')`
     )
     .all() as Array<{ id: string }>;
 
