@@ -170,13 +170,16 @@ export function evaluateOutcomeBlindFilter(t: TradeRecord): { excluded: boolean;
  * - Dynamic Spacing: minSeparation = max(3.5, staticSpan/12), minGap = max(1.0, staticSpan/40), clusterTolerance = max(1.2, minSeparation*0.35)
  * - Mendukung Role Reversal (SBR / RBS) dan penanda [Garis Terbaru]
  */
-export function detectSnrLevels(candles: Candle[]): SNRLevel[] {
-  const pivotLeft = 8;
-  const pivotRight = 4;
+export function detectSnrLevels(
+  candles: Candle[],
+  opts?: { maxLookbackBars?: number; pivotLeft?: number; pivotRight?: number }
+): SNRLevel[] {
+  const pivotLeft = opts?.pivotLeft ?? 8;
+  const pivotRight = opts?.pivotRight ?? 4;
   const minRequired = pivotLeft + pivotRight + 1;
   if (candles.length < minRequired) return [];
 
-  const lookbackBars = PATEN_RULES.lookbackBars || 700;
+  const lookbackBars = opts?.maxLookbackBars ?? (PATEN_RULES.lookbackBars || 700);
   const slice = candles.slice(-Math.min(lookbackBars, candles.length));
   const currentPrice = slice[slice.length - 1].close;
   const minimumBuffer = PATEN_RULES.innerBufferPips / 10; // $1.00 (10 pips)

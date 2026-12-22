@@ -32,7 +32,8 @@ export interface StrategySignalCandidate {
   riskPips: number;
   rewardPips: number;
   rrRatio: number;
-  setupGrade: 'A+' | 'STD';
+  layer: 1 | 2 | 3;
+  setupGrade: 'A+' | 'STD' | 'L2' | 'L3';
   riskPercent: number;
   snrLevelName: string;
   patternLabel: string;
@@ -160,10 +161,14 @@ export function buildDynamicSnrAdrPlan(
   allSupports: SNRLevel[],
   allResistances: SNRLevel[],
   adr14Value: number,
-  atr14Value: number
+  atr14Value: number,
+  tpAdrMultOverride?: number,
+  fallbackTpAdrMultOverride?: number
 ) {
   const cap = PATEN_RULES.maxTpSlDist; // $50.00 (500 pips / 50 poin XAUUSD)
-  const maxRR = PATEN_RULES.maxDynamicRR; // 1.8
+  const maxRR = PATEN_RULES.maxDynamicRR; // 3.0
+  const tpMult = tpAdrMultOverride ?? PATEN_RULES.tpAdrMult;
+  const fbMult = fallbackTpAdrMultOverride ?? PATEN_RULES.fallbackTpAdrMult;
   const adr = Math.max(2.0, Number(adr14Value || 10.0));
   const atr = Math.max(0.5, Number(atr14Value || 1.5));
 
@@ -180,7 +185,7 @@ export function buildDynamicSnrAdrPlan(
     const prot = below.find((s) => entryPrice - (s.basePrice - buf) >= minRisk && entryPrice - (s.basePrice - buf) <= maxSlAllow);
     slDist = Math.min(cap, Math.max(minRisk, prot ? entryPrice - (prot.basePrice - buf) : baseSl));
 
-    const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * PATEN_RULES.tpAdrMult));
+    const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * tpMult));
     const above = allResistances
       .filter((r) => r.basePrice >= entryPrice + slDist && r.basePrice <= entryPrice + maxTp)
       .sort((a, b) => a.basePrice - b.basePrice);
@@ -190,14 +195,14 @@ export function buildDynamicSnrAdrPlan(
       const anyAbove = allResistances.find((r) => r.basePrice >= entryPrice + slDist);
       tpDist = anyAbove
         ? Math.min(maxTp, anyAbove.basePrice - entryPrice)
-        : Math.min(maxTp, Math.max(slDist, adr * PATEN_RULES.fallbackTpAdrMult));
+        : Math.min(maxTp, Math.max(slDist, adr * fbMult));
     }
   } else {
     const above = allResistances.filter((r) => r.basePrice > entryPrice + minRisk * 0.5).sort((a, b) => a.basePrice - b.basePrice);
     const prot = above.find((r) => r.basePrice + buf - entryPrice >= minRisk && r.basePrice + buf - entryPrice <= maxSlAllow);
     slDist = Math.min(cap, Math.max(minRisk, prot ? prot.basePrice + buf - entryPrice : baseSl));
 
-    const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * PATEN_RULES.tpAdrMult));
+    const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * tpMult));
     const below = allSupports
       .filter((s) => s.basePrice <= entryPrice - slDist && s.basePrice >= entryPrice - maxTp)
       .sort((a, b) => b.basePrice - a.basePrice);
@@ -207,7 +212,7 @@ export function buildDynamicSnrAdrPlan(
       const anyBelow = allSupports.find((s) => s.basePrice <= entryPrice - slDist);
       tpDist = anyBelow
         ? Math.min(maxTp, entryPrice - anyBelow.basePrice)
-        : Math.min(maxTp, Math.max(slDist, adr * PATEN_RULES.fallbackTpAdrMult));
+        : Math.min(maxTp, Math.max(slDist, adr * fbMult));
     }
   }
 
@@ -245,15 +250,19 @@ function isOnSlCooldown(
 }
 
 /**
- * Evaluasi sinyal 1B-Plus B-MAX (EMA20/50/200 + Slope + Daily Macro EMA480 + RSI14 + Strong Close >=65% + Skip Jumat/12-15 UTC + Dynamic SNR/ADR-14 + Max 2 Searah Level Beda + Tiered Risk 3.0% / A+ 4.5%)
- * pada SATU candle H1 yang BARU TUTUP (100% Zero Look-Ahead!).
- * Rumus ini IDENTIK BIT-FOR-BIT dengan apps/web/snr-backtest-engine.js agar
- * hasil entry Live MT4/MT5 persis sama dengan Visual Backtest.
+ * Evaluasi sinyal 3-Layer H2-1 MAX-PRO (S6):
+ * - Layer 1 (Sniper 1B-Plus B-MAX, SNR 700 Bar): EMA 20/50/200+Slope + Daily EMA480 + RSI 55-78/22-45 + Strong Close >=65% + PinBar/Engulfing/RBS-SBR + Skip Jumat/12-15 UTC + Risk 3.0% / A+ 4.5% (TP 1.00 ADR).
+ * - Layer 2 (Mayor Flip Institutional, SNR 1.500 Bar): Khusus Level Flip RBS/SBR di SNR 1.500 + Strong Close >=65% + Searah EMA200 + RSI 50-80/20-50 + Risk 2.5% (TP 0.65 ADR).
+ * - Layer 3 (Smart Monthly Continuity, 100% Bulan Terisi): HANYA aktif mulai tgl >=10 jika bulan UTC berjalan masih 0 transaksi (SNR 700/350 searah EMA50, fallback EMA20/50 mulai tgl >=16, Risk 1.0%, TP 0.70 ADR).
+ * 100% Zero Look-Ahead & IDENTIK BIT-FOR-BIT dengan apps/web/snr-backtest-engine.js!
  */
 export function evaluateOpsiE3OnClosedCandle(params: {
   candles: Candle[];
   closedIdx: number;
   snrLevels?: SNRLevel[];
+  snrLevels1500?: SNRLevel[];
+  snrLevels350?: SNRLevel[];
+  monthHasExecuted?: boolean;
   ema480Val?: number;
   ema480Prev24?: number;
   ema200Val?: number;
@@ -290,8 +299,8 @@ export function evaluateOpsiE3OnClosedCandle(params: {
   const dt = new Date(Number(c.time) * 1000);
   const utcHour = dt.getUTCHours();
   const utcDay = dt.getUTCDay();
-  if (PATEN_RULES.skipPlacementHoursUtc.includes(utcHour)) return [];
-  if (PATEN_RULES.skipPlacementDaysUtc.includes(utcDay)) return [];
+  const utcDate = dt.getUTCDate();
+  const l1TimeBlocked = PATEN_RULES.skipPlacementHoursUtc.includes(utcHour) || PATEN_RULES.skipPlacementDaysUtc.includes(utcDay);
 
   const range = Number(c.high) - Number(c.low);
   if (range <= 0.2) return [];
@@ -311,19 +320,7 @@ export function evaluateOpsiE3OnClosedCandle(params: {
   const atr14Val = params.atr14Val !== undefined ? params.atr14Val : computeAtr14Series(sliceClosed)[closedIdx];
   const adr14Val = params.adr14Val !== undefined ? params.adr14Val : computeAdr14Series(sliceClosed)[closedIdx];
 
-  const snrLevels = params.snrLevels ?? detectSnrLevels(sliceClosed);
-  if (!snrLevels.length) return [];
-
-  const allSupports = snrLevels.filter((l) => l.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice);
-  const allResistances = snrLevels.filter((l) => l.type === 'RESISTANCE').sort((a, b) => a.basePrice - b.basePrice);
-  if (allSupports.length === 0 || allResistances.length === 0) return [];
-
-  const belowS = allSupports.filter((s) => s.basePrice <= c.close);
-  const aboveR = allResistances.filter((r) => r.basePrice >= c.close);
-  const targetS = belowS[0] || allSupports[0];
-  const targetR = aboveR[0] || allResistances[0];
-
-  // Toleransi sentuh SNR dinamis mengikuti Daily Range era tersebut (bukan angka dolar mati!)
+  const snr700 = params.snrLevels ?? detectSnrLevels(sliceClosed, { maxLookbackBars: PATEN_RULES.lookbackBars });
   const touchTol = Math.max(0.8, Math.min(3.5, adr14Val * 0.12));
   const samePriceGap = Math.max(3.0, adr14Val * PATEN_RULES.minSameDirPriceGapAdr);
   const isSamePriceActive = (dir: 'BUY' | 'SELL', price: number) =>
@@ -331,183 +328,503 @@ export function evaluateOpsiE3OnClosedCandle(params: {
   const sess = getXauusdSession(Number(c.time));
   const out: StrategySignalCandidate[] = [];
 
-  // 1. BUY LIMIT (1B-Plus B-MAX) — Close > EMA20/50/200 + Slope Naik + Daily EMA480 + RSI 55..78 + Strong Close >=65% + SNR
-  const ema200BuyOk = !PATEN_RULES.useEma200Filter || (Number(c.close) > ema200Val && ema200Val > ema200Prev24);
-  const ema480BuyOk = !PATEN_RULES.useDailyEma480Filter || Number(c.close) > ema480Val;
-  const buyMomentumOk =
-    ema200BuyOk &&
-    ema480BuyOk &&
-    Number(c.close) > ema50Val &&
-    Number(c.close) > ema20Val &&
-    ema50Val > ema50Prev12 &&
-    rsi14Val >= PATEN_RULES.rsiBuyMin &&
-    rsi14Val <= PATEN_RULES.rsiBuyMax &&
-    Number(c.close) > Number(c.open) &&
-    (Number(c.close) - Number(c.low)) / range >= PATEN_RULES.strongCloseRatio;
+  // ==================== LAYER 1: SNIPER 1B-PLUS B-MAX (SNR 700 BAR) ====================
+  if (!l1TimeBlocked && snr700.length > 0) {
+    const allSupports = snr700.filter((l) => l.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice);
+    const allResistances = snr700.filter((l) => l.type === 'RESISTANCE').sort((a, b) => a.basePrice - b.basePrice);
+    if (allSupports.length > 0 && allResistances.length > 0) {
+      const belowS = allSupports.filter((s) => s.basePrice <= c.close);
+      const aboveR = allResistances.filter((r) => r.basePrice >= c.close);
+      const targetS = belowS[0] || allSupports[0];
+      const targetR = aboveR[0] || allResistances[0];
 
-  if (buyCount < maxSameDir && activeCount < maxTotal && buyMomentumOk && targetS) {
-    const lowerWick = Math.min(c.open, c.close) - c.low;
-    const lowerWickRatio = lowerWick / range;
-    const isBullish = c.close > c.open;
+      // 1A. L1 BUY LIMIT
+      const ema200BuyOk = !PATEN_RULES.useEma200Filter || (Number(c.close) > ema200Val && ema200Val > ema200Prev24);
+      const ema480BuyOk = !PATEN_RULES.useDailyEma480Filter || Number(c.close) > ema480Val;
+      const buyMomentumOk =
+        ema200BuyOk &&
+        ema480BuyOk &&
+        Number(c.close) > ema50Val &&
+        Number(c.close) > ema20Val &&
+        ema50Val > ema50Prev12 &&
+        rsi14Val >= PATEN_RULES.rsiBuyMin &&
+        rsi14Val <= PATEN_RULES.rsiBuyMax &&
+        Number(c.close) > Number(c.open) &&
+        (Number(c.close) - Number(c.low)) / range >= PATEN_RULES.strongCloseRatio;
 
-    const isTouchSupport = c.low <= targetS.basePrice + touchTol && c.close >= targetS.basePrice - touchTol;
-    const isRejection = lowerWickRatio >= 0.35;
-    const isHammer = lowerWickRatio >= 0.30 && c.close >= c.low + range * 0.40;
-    const isEngulfing =
-      prev && isBullish && prev.close < prev.open && c.close >= prev.open && c.low <= targetS.basePrice + touchTol;
+      if (buyCount < maxSameDir && activeCount < maxTotal && buyMomentumOk && targetS) {
+        const lowerWick = Math.min(c.open, c.close) - c.low;
+        const lowerWickRatio = lowerWick / range;
+        const isBullish = c.close > c.open;
 
-    let buyEntry: number | null = null;
-    let snrName = targetS.name;
-    let patternLabel = '';
-    let isFlip = false;
+        const isTouchSupport = c.low <= targetS.basePrice + touchTol && c.close >= targetS.basePrice - touchTol;
+        const isRejection = lowerWickRatio >= 0.35;
+        const isHammer = lowerWickRatio >= 0.30 && c.close >= c.low + range * 0.40;
+        const isEngulfing =
+          prev && isBullish && prev.close < prev.open && c.close >= prev.open && c.low <= targetS.basePrice + touchTol;
 
-    if (isTouchSupport && (isRejection || isHammer || isEngulfing)) {
-      const dist = c.close - targetS.basePrice;
-      buyEntry =
-        dist > 0 && dist < 1.0
-          ? Number((c.close - Math.min(2.0, adr14Val * 0.1)).toFixed(2))
-          : Number(targetS.basePrice.toFixed(2));
-      patternLabel = isHammer ? 'Bullish Pin Bar' : isEngulfing ? 'Bullish Engulfing' : 'Support Rejection';
-      isFlip = targetS.isRoleReversed || String(targetS.label || targetS.name || '').includes('RBS');
-    } else if (
-      targetR &&
-      prev &&
-      prev.close > targetR.basePrice + 0.5 &&
-      c.low <= targetR.basePrice + touchTol * 0.6 &&
-      c.close >= targetR.basePrice - touchTol * 0.4
-    ) {
-      buyEntry = Number(targetR.basePrice.toFixed(2));
-      snrName = targetR.name;
-      patternLabel = 'RBS Retest';
-      isFlip = true;
-    }
+        let buyEntry: number | null = null;
+        let snrName = targetS.name;
+        let patternLabel = '';
+        let isFlip = false;
 
-    if (
-      buyEntry !== null &&
-      !isSamePriceActive('BUY', buyEntry) &&
-      !isOnSlCooldown(recentSl, 'BUY', buyEntry, Number(c.time), adr14Val, atr14Val)
-    ) {
-      const plan = buildDynamicSnrAdrPlan('BUY', buyEntry, allSupports, allResistances, adr14Val, atr14Val);
-      if (plan) {
-        const isFullStack = ema20Val > ema50Val && ema50Val > ema200Val && ema200Val > ema480Val && ema480Val > ema480Prev24;
-        const isAPlus = isFlip || (isFullStack && plan.rrRatio >= PATEN_RULES.aPlusMinRR);
-        const riskPercent = isAPlus ? PATEN_RULES.aPlusRiskPercent : PATEN_RULES.standardRiskPercent;
-        out.push({
-          type: 'BUY',
-          orderType: 'BUY_LIMIT',
-          executionType: 'LIMIT',
-          entryPrice: buyEntry,
-          stopLoss: plan.stopLoss,
-          takeProfit: plan.takeProfit,
-          riskPips: plan.riskPips,
-          rewardPips: plan.rewardPips,
-          rrRatio: plan.rrRatio,
-          setupGrade: isAPlus ? 'A+' : 'STD',
-          riskPercent,
-          snrLevelName: snrName,
-          patternLabel,
-          sessionName: sess.label,
-          ema480: Number(ema480Val.toFixed(2)),
-          ema200: Number(ema200Val.toFixed(2)),
-          ema50: Number(ema50Val.toFixed(2)),
-          ema20: Number(ema20Val.toFixed(2)),
-          rsi14: Number(rsi14Val.toFixed(1)),
-          atr14: Number(atr14Val.toFixed(2)),
-          adr14: Number(adr14Val.toFixed(2)),
-          closedBarTime: Number(c.time),
-        });
-        activeList.push({ type: 'BUY', entryPrice: buyEntry });
-        buyCount++;
-        activeCount++;
+        if (isTouchSupport && (isRejection || isHammer || isEngulfing)) {
+          const dist = c.close - targetS.basePrice;
+          buyEntry =
+            dist > 0 && dist < 1.0
+              ? Number((c.close - Math.min(2.0, adr14Val * 0.1)).toFixed(2))
+              : Number(targetS.basePrice.toFixed(2));
+          patternLabel = isHammer ? 'Bullish Pin Bar' : isEngulfing ? 'Bullish Engulfing' : 'Support Rejection';
+          isFlip = targetS.isRoleReversed || String(targetS.label || targetS.name || '').includes('RBS');
+        } else if (
+          targetR &&
+          prev &&
+          prev.close > targetR.basePrice + 0.5 &&
+          c.low <= targetR.basePrice + touchTol * 0.6 &&
+          c.close >= targetR.basePrice - touchTol * 0.4
+        ) {
+          buyEntry = Number(targetR.basePrice.toFixed(2));
+          snrName = targetR.name;
+          patternLabel = 'RBS Retest';
+          isFlip = true;
+        }
+
+        if (
+          buyEntry !== null &&
+          !isSamePriceActive('BUY', buyEntry) &&
+          !isOnSlCooldown(recentSl, 'BUY', buyEntry, Number(c.time), adr14Val, atr14Val)
+        ) {
+          const plan = buildDynamicSnrAdrPlan('BUY', buyEntry, allSupports, allResistances, adr14Val, atr14Val, PATEN_RULES.tpAdrMult, PATEN_RULES.fallbackTpAdrMult);
+          if (plan) {
+            const isFullStack = ema20Val > ema50Val && ema50Val > ema200Val && ema200Val > ema480Val && ema480Val > ema480Prev24;
+            const isAPlus = isFlip || (isFullStack && plan.rrRatio >= PATEN_RULES.aPlusMinRR);
+            const riskPercent = isAPlus ? PATEN_RULES.aPlusRiskPercent : PATEN_RULES.standardRiskPercent;
+            out.push({
+              type: 'BUY',
+              orderType: 'BUY_LIMIT',
+              executionType: 'LIMIT',
+              entryPrice: buyEntry,
+              stopLoss: plan.stopLoss,
+              takeProfit: plan.takeProfit,
+              riskPips: plan.riskPips,
+              rewardPips: plan.rewardPips,
+              rrRatio: plan.rrRatio,
+              layer: 1,
+              setupGrade: isAPlus ? 'A+' : 'STD',
+              riskPercent,
+              snrLevelName: snrName,
+              patternLabel,
+              sessionName: sess.label,
+              ema480: Number(ema480Val.toFixed(2)),
+              ema200: Number(ema200Val.toFixed(2)),
+              ema50: Number(ema50Val.toFixed(2)),
+              ema20: Number(ema20Val.toFixed(2)),
+              rsi14: Number(rsi14Val.toFixed(1)),
+              atr14: Number(atr14Val.toFixed(2)),
+              adr14: Number(adr14Val.toFixed(2)),
+              closedBarTime: Number(c.time),
+            });
+            activeList.push({ type: 'BUY', entryPrice: buyEntry });
+            buyCount++;
+            activeCount++;
+          }
+        }
+      }
+
+      // 1B. L1 SELL LIMIT
+      const ema200SellOk = !PATEN_RULES.useEma200Filter || (Number(c.close) < ema200Val && ema200Val < ema200Prev24);
+      const ema480SellOk = !PATEN_RULES.useDailyEma480Filter || Number(c.close) < ema480Val;
+      const sellMomentumOk =
+        ema200SellOk &&
+        ema480SellOk &&
+        Number(c.close) < ema50Val &&
+        Number(c.close) < ema20Val &&
+        ema50Val < ema50Prev12 &&
+        rsi14Val <= PATEN_RULES.rsiSellMax &&
+        rsi14Val >= PATEN_RULES.rsiSellMin &&
+        Number(c.close) < Number(c.open) &&
+        (Number(c.high) - Number(c.close)) / range >= PATEN_RULES.strongCloseRatio;
+
+      if (sellCount < maxSameDir && activeCount < maxTotal && sellMomentumOk && targetR) {
+        const upperWick = c.high - Math.max(c.open, c.close);
+        const upperWickRatio = upperWick / range;
+        const isBearish = c.close < c.open;
+
+        const isTouchResistance = c.high >= targetR.basePrice - touchTol && c.close <= targetR.basePrice + touchTol;
+        const isRejection = upperWickRatio >= 0.35;
+        const isShootingStar = upperWickRatio >= 0.30 && c.close <= c.high - range * 0.40;
+        const isBearishEngulfing =
+          prev && isBearish && prev.close > prev.open && c.close <= prev.open && c.high >= targetR.basePrice - touchTol;
+
+        let sellEntry: number | null = null;
+        let snrName = targetR.name;
+        let patternLabel = '';
+        let isFlip = false;
+
+        if (isTouchResistance && (isRejection || isShootingStar || isBearishEngulfing)) {
+          const dist = targetR.basePrice - c.close;
+          sellEntry =
+            dist > 0 && dist < 1.0
+              ? Number((c.close + Math.min(2.0, adr14Val * 0.1)).toFixed(2))
+              : Number(targetR.basePrice.toFixed(2));
+          patternLabel = isShootingStar ? 'Shooting Star' : isBearishEngulfing ? 'Bearish Engulfing' : 'Resistance Rejection';
+          isFlip = targetR.isRoleReversed || String(targetR.label || targetR.name || '').includes('SBR');
+        } else if (
+          targetS &&
+          prev &&
+          prev.close < targetS.basePrice - 0.5 &&
+          c.high >= targetS.basePrice - touchTol * 0.6 &&
+          c.close <= targetS.basePrice + touchTol * 0.4
+        ) {
+          sellEntry = Number(targetS.basePrice.toFixed(2));
+          snrName = targetS.name;
+          patternLabel = 'SBR Retest';
+          isFlip = true;
+        }
+
+        if (
+          sellEntry !== null &&
+          !isSamePriceActive('SELL', sellEntry) &&
+          !isOnSlCooldown(recentSl, 'SELL', sellEntry, Number(c.time), adr14Val, atr14Val)
+        ) {
+          const plan = buildDynamicSnrAdrPlan('SELL', sellEntry, allSupports, allResistances, adr14Val, atr14Val, PATEN_RULES.tpAdrMult, PATEN_RULES.fallbackTpAdrMult);
+          if (plan) {
+            const isFullStack = ema20Val < ema50Val && ema50Val < ema200Val && ema200Val < ema480Val && ema480Val < ema480Prev24;
+            const isAPlus = isFlip || (isFullStack && plan.rrRatio >= PATEN_RULES.aPlusMinRR);
+            const riskPercent = isAPlus ? PATEN_RULES.aPlusRiskPercent : PATEN_RULES.standardRiskPercent;
+            out.push({
+              type: 'SELL',
+              orderType: 'SELL_LIMIT',
+              executionType: 'LIMIT',
+              entryPrice: sellEntry,
+              stopLoss: plan.stopLoss,
+              takeProfit: plan.takeProfit,
+              riskPips: plan.riskPips,
+              rewardPips: plan.rewardPips,
+              rrRatio: plan.rrRatio,
+              layer: 1,
+              setupGrade: isAPlus ? 'A+' : 'STD',
+              riskPercent,
+              snrLevelName: snrName,
+              patternLabel,
+              sessionName: sess.label,
+              ema480: Number(ema480Val.toFixed(2)),
+              ema200: Number(ema200Val.toFixed(2)),
+              ema50: Number(ema50Val.toFixed(2)),
+              ema20: Number(ema20Val.toFixed(2)),
+              rsi14: Number(rsi14Val.toFixed(1)),
+              atr14: Number(atr14Val.toFixed(2)),
+              adr14: Number(adr14Val.toFixed(2)),
+              closedBarTime: Number(c.time),
+            });
+            activeList.push({ type: 'SELL', entryPrice: sellEntry });
+            sellCount++;
+            activeCount++;
+          }
+        }
       }
     }
   }
 
-  // 2. SELL LIMIT (1B-Plus B-MAX) — Close < EMA20/50/200 + Slope Turun + Daily EMA480 + RSI 22..45 + Strong Close >=65% + SNR
-  const ema200SellOk = !PATEN_RULES.useEma200Filter || (Number(c.close) < ema200Val && ema200Val < ema200Prev24);
-  const ema480SellOk = !PATEN_RULES.useDailyEma480Filter || Number(c.close) < ema480Val;
-  const sellMomentumOk =
-    ema200SellOk &&
-    ema480SellOk &&
-    Number(c.close) < ema50Val &&
-    Number(c.close) < ema20Val &&
-    ema50Val < ema50Prev12 &&
-    rsi14Val <= PATEN_RULES.rsiSellMax &&
-    rsi14Val >= PATEN_RULES.rsiSellMin &&
-    Number(c.close) < Number(c.open) &&
-    (Number(c.high) - Number(c.close)) / range >= PATEN_RULES.strongCloseRatio;
+  // ==================== LAYER 2: MAYOR FLIP INSTITUTIONAL (SNR 1.500 BAR • RBS/SBR + SC65 + EMA200 + RSI 50-80/20-50) ====================
+  if (PATEN_RULES.l2Enabled && activeCount < PATEN_RULES.l2MaxTotal && params.snrLevels1500 && params.snrLevels1500.length > 0) {
+    const allS15 = params.snrLevels1500.filter((l) => l.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice);
+    const allR15 = params.snrLevels1500.filter((l) => l.type === 'RESISTANCE').sort((a, b) => a.basePrice - b.basePrice);
+    if (allS15.length > 0 && allR15.length > 0) {
+      const targetS15 = allS15.find((s) => s.basePrice <= c.close) || allS15[0];
+      const targetR15 = allR15.find((r) => r.basePrice >= c.close) || allR15[0];
 
-  if (sellCount < maxSameDir && activeCount < maxTotal && sellMomentumOk && targetR) {
-    const upperWick = c.high - Math.max(c.open, c.close);
-    const upperWickRatio = upperWick / range;
-    const isBearish = c.close < c.open;
+      // 2A. L2 BUY LIMIT (Mayor RBS Flip 1.500 Bar)
+      if (
+        buyCount < PATEN_RULES.l2MaxSameDir &&
+        activeCount < PATEN_RULES.l2MaxTotal &&
+        targetS15 &&
+        targetS15.isRoleReversed &&
+        Number(c.close) > Number(c.open) &&
+        (Number(c.close) - Number(c.low)) / range >= PATEN_RULES.l2StrongCloseRatio &&
+        Number(c.close) > ema200Val &&
+        rsi14Val >= PATEN_RULES.l2RsiBuyMin &&
+        rsi14Val <= PATEN_RULES.l2RsiBuyMax &&
+        c.low <= targetS15.basePrice + touchTol &&
+        c.close >= targetS15.basePrice - touchTol
+      ) {
+        const dist = c.close - targetS15.basePrice;
+        const entry = dist > 0 && dist < 1.0 ? Number((c.close - Math.min(2.0, adr14Val * 0.1)).toFixed(2)) : Number(targetS15.basePrice.toFixed(2));
+        if (!isSamePriceActive('BUY', entry) && !isOnSlCooldown(recentSl, 'BUY', entry, Number(c.time), adr14Val, atr14Val)) {
+          const plan = buildDynamicSnrAdrPlan('BUY', entry, allS15, allR15, adr14Val, atr14Val, PATEN_RULES.l2TpAdrMult, PATEN_RULES.l2FallbackTpAdrMult);
+          if (plan) {
+            out.push({
+              type: 'BUY',
+              orderType: 'BUY_LIMIT',
+              executionType: 'LIMIT',
+              entryPrice: entry,
+              stopLoss: plan.stopLoss,
+              takeProfit: plan.takeProfit,
+              riskPips: plan.riskPips,
+              rewardPips: plan.rewardPips,
+              rrRatio: plan.rrRatio,
+              layer: 2,
+              setupGrade: 'L2',
+              riskPercent: PATEN_RULES.l2RiskPercent,
+              snrLevelName: `${targetS15.name} [1500]`,
+              patternLabel: 'L2 Mayor Flip RBS',
+              sessionName: sess.label,
+              ema480: Number(ema480Val.toFixed(2)),
+              ema200: Number(ema200Val.toFixed(2)),
+              ema50: Number(ema50Val.toFixed(2)),
+              ema20: Number(ema20Val.toFixed(2)),
+              rsi14: Number(rsi14Val.toFixed(1)),
+              atr14: Number(atr14Val.toFixed(2)),
+              adr14: Number(adr14Val.toFixed(2)),
+              closedBarTime: Number(c.time),
+            });
+            activeList.push({ type: 'BUY', entryPrice: entry });
+            buyCount++;
+            activeCount++;
+          }
+        }
+      }
 
-    const isTouchResistance = c.high >= targetR.basePrice - touchTol && c.close <= targetR.basePrice + touchTol;
-    const isRejection = upperWickRatio >= 0.35;
-    const isShootingStar = upperWickRatio >= 0.30 && c.close <= c.high - range * 0.40;
-    const isBearishEngulfing =
-      prev && isBearish && prev.close > prev.open && c.close <= prev.open && c.high >= targetR.basePrice - touchTol;
+      // 2B. L2 SELL LIMIT (Mayor SBR Flip 1.500 Bar)
+      if (
+        sellCount < PATEN_RULES.l2MaxSameDir &&
+        activeCount < PATEN_RULES.l2MaxTotal &&
+        targetR15 &&
+        targetR15.isRoleReversed &&
+        Number(c.close) < Number(c.open) &&
+        (Number(c.high) - Number(c.close)) / range >= PATEN_RULES.l2StrongCloseRatio &&
+        Number(c.close) < ema200Val &&
+        rsi14Val <= PATEN_RULES.l2RsiSellMax &&
+        rsi14Val >= PATEN_RULES.l2RsiSellMin &&
+        c.high >= targetR15.basePrice - touchTol &&
+        c.close <= targetR15.basePrice + touchTol
+      ) {
+        const dist = targetR15.basePrice - c.close;
+        const entry = dist > 0 && dist < 1.0 ? Number((c.close + Math.min(2.0, adr14Val * 0.1)).toFixed(2)) : Number(targetR15.basePrice.toFixed(2));
+        if (!isSamePriceActive('SELL', entry) && !isOnSlCooldown(recentSl, 'SELL', entry, Number(c.time), adr14Val, atr14Val)) {
+          const plan = buildDynamicSnrAdrPlan('SELL', entry, allS15, allR15, adr14Val, atr14Val, PATEN_RULES.l2TpAdrMult, PATEN_RULES.l2FallbackTpAdrMult);
+          if (plan) {
+            out.push({
+              type: 'SELL',
+              orderType: 'SELL_LIMIT',
+              executionType: 'LIMIT',
+              entryPrice: entry,
+              stopLoss: plan.stopLoss,
+              takeProfit: plan.takeProfit,
+              riskPips: plan.riskPips,
+              rewardPips: plan.rewardPips,
+              rrRatio: plan.rrRatio,
+              layer: 2,
+              setupGrade: 'L2',
+              riskPercent: PATEN_RULES.l2RiskPercent,
+              snrLevelName: `${targetR15.name} [1500]`,
+              patternLabel: 'L2 Mayor Flip SBR',
+              sessionName: sess.label,
+              ema480: Number(ema480Val.toFixed(2)),
+              ema200: Number(ema200Val.toFixed(2)),
+              ema50: Number(ema50Val.toFixed(2)),
+              ema20: Number(ema20Val.toFixed(2)),
+              rsi14: Number(rsi14Val.toFixed(1)),
+              atr14: Number(atr14Val.toFixed(2)),
+              adr14: Number(adr14Val.toFixed(2)),
+              closedBarTime: Number(c.time),
+            });
+            activeList.push({ type: 'SELL', entryPrice: entry });
+            sellCount++;
+            activeCount++;
+          }
+        }
+      }
+    }
+  }
 
-    let sellEntry: number | null = null;
-    let snrName = targetR.name;
-    let patternLabel = '';
-    let isFlip = false;
+  // ==================== LAYER 3: SMART MONTHLY CONTINUITY (AKTIF HANYA JIKA BULAN BERJALAN MASIH 0 TRANSAKSI MULAI TGL >=10!) ====================
+  if (
+    PATEN_RULES.l3Enabled &&
+    params.monthHasExecuted === false &&
+    utcDate >= PATEN_RULES.l3StartDayOfMonth &&
+    activeCount === 0
+  ) {
+    const l3SnrSets: Array<{ levels: SNRLevel[]; tag: string }> = [];
+    if (snr700.length > 0) l3SnrSets.push({ levels: snr700, tag: '700' });
+    if (params.snrLevels350 && params.snrLevels350.length > 0) l3SnrSets.push({ levels: params.snrLevels350, tag: '350' });
 
-    if (isTouchResistance && (isRejection || isShootingStar || isBearishEngulfing)) {
-      const dist = targetR.basePrice - c.close;
-      sellEntry =
-        dist > 0 && dist < 1.0
-          ? Number((c.close + Math.min(2.0, adr14Val * 0.1)).toFixed(2))
-          : Number(targetR.basePrice.toFixed(2));
-      patternLabel = isShootingStar ? 'Shooting Star' : isBearishEngulfing ? 'Bearish Engulfing' : 'Resistance Rejection';
-      isFlip = targetR.isRoleReversed || String(targetR.label || targetR.name || '').includes('SBR');
-    } else if (
-      targetS &&
-      prev &&
-      prev.close < targetS.basePrice - 0.5 &&
-      c.high >= targetS.basePrice - touchTol * 0.6 &&
-      c.close <= targetS.basePrice + touchTol * 0.4
-    ) {
-      sellEntry = Number(targetS.basePrice.toFixed(2));
-      snrName = targetS.name;
-      patternLabel = 'SBR Retest';
-      isFlip = true;
+    let l3Added = false;
+    const l3TouchTol = Math.max(0.8, Math.min(3.5, adr14Val * 0.14));
+
+    for (const setObj of l3SnrSets) {
+      if (l3Added) break;
+      const allS = setObj.levels.filter((l) => l.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice);
+      const allR = setObj.levels.filter((l) => l.type === 'RESISTANCE').sort((a, b) => a.basePrice - b.basePrice);
+      if (!allS.length || !allR.length) continue;
+      const targetS = allS.find((s) => s.basePrice <= c.close) || allS[0];
+      const targetR = allR.find((r) => r.basePrice >= c.close) || allR[0];
+
+      // 3A. L3 BUY searah EMA50
+      if (
+        Number(c.close) > ema50Val &&
+        Number(c.close) > Number(c.open) &&
+        (Number(c.close) - Number(c.low)) / range >= PATEN_RULES.l3StrongCloseRatio &&
+        c.low <= targetS.basePrice + l3TouchTol &&
+        c.close >= targetS.basePrice - l3TouchTol
+      ) {
+        const d = c.close - targetS.basePrice;
+        const entry = d > 0 && d < 1.0 ? Number((c.close - Math.min(2.0, adr14Val * 0.1)).toFixed(2)) : Number(targetS.basePrice.toFixed(2));
+        const plan = buildDynamicSnrAdrPlan('BUY', entry, allS, allR, adr14Val, atr14Val, PATEN_RULES.l3TpAdrMult, PATEN_RULES.l3FallbackTpAdrMult);
+        if (plan) {
+          out.push({
+            type: 'BUY',
+            orderType: 'BUY_LIMIT',
+            executionType: 'LIMIT',
+            entryPrice: entry,
+            stopLoss: plan.stopLoss,
+            takeProfit: plan.takeProfit,
+            riskPips: plan.riskPips,
+            rewardPips: plan.rewardPips,
+            rrRatio: plan.rrRatio,
+            layer: 3,
+            setupGrade: 'L3',
+            riskPercent: PATEN_RULES.l3RiskPercent,
+            snrLevelName: `${targetS.name} [L3-${setObj.tag}]`,
+            patternLabel: 'L3 Monthly Continuity',
+            sessionName: sess.label,
+            ema480: Number(ema480Val.toFixed(2)),
+            ema200: Number(ema200Val.toFixed(2)),
+            ema50: Number(ema50Val.toFixed(2)),
+            ema20: Number(ema20Val.toFixed(2)),
+            rsi14: Number(rsi14Val.toFixed(1)),
+            atr14: Number(atr14Val.toFixed(2)),
+            adr14: Number(adr14Val.toFixed(2)),
+            closedBarTime: Number(c.time),
+          });
+          l3Added = true;
+          break;
+        }
+      }
+
+      // 3B. L3 SELL searah EMA50
+      if (
+        !l3Added &&
+        Number(c.close) < ema50Val &&
+        Number(c.close) < Number(c.open) &&
+        (Number(c.high) - Number(c.close)) / range >= PATEN_RULES.l3StrongCloseRatio &&
+        c.high >= targetR.basePrice - l3TouchTol &&
+        c.close <= targetR.basePrice + l3TouchTol
+      ) {
+        const d = targetR.basePrice - c.close;
+        const entry = d > 0 && d < 1.0 ? Number((c.close + Math.min(2.0, adr14Val * 0.1)).toFixed(2)) : Number(targetR.basePrice.toFixed(2));
+        const plan = buildDynamicSnrAdrPlan('SELL', entry, allS, allR, adr14Val, atr14Val, PATEN_RULES.l3TpAdrMult, PATEN_RULES.l3FallbackTpAdrMult);
+        if (plan) {
+          out.push({
+            type: 'SELL',
+            orderType: 'SELL_LIMIT',
+            executionType: 'LIMIT',
+            entryPrice: entry,
+            stopLoss: plan.stopLoss,
+            takeProfit: plan.takeProfit,
+            riskPips: plan.riskPips,
+            rewardPips: plan.rewardPips,
+            rrRatio: plan.rrRatio,
+            layer: 3,
+            setupGrade: 'L3',
+            riskPercent: PATEN_RULES.l3RiskPercent,
+            snrLevelName: `${targetR.name} [L3-${setObj.tag}]`,
+            patternLabel: 'L3 Monthly Continuity',
+            sessionName: sess.label,
+            ema480: Number(ema480Val.toFixed(2)),
+            ema200: Number(ema200Val.toFixed(2)),
+            ema50: Number(ema50Val.toFixed(2)),
+            ema20: Number(ema20Val.toFixed(2)),
+            rsi14: Number(rsi14Val.toFixed(1)),
+            atr14: Number(atr14Val.toFixed(2)),
+            adr14: Number(adr14Val.toFixed(2)),
+            closedBarTime: Number(c.time),
+          });
+          l3Added = true;
+          break;
+        }
+      }
     }
 
-    if (
-      sellEntry !== null &&
-      !isSamePriceActive('SELL', sellEntry) &&
-      !isOnSlCooldown(recentSl, 'SELL', sellEntry, Number(c.time), adr14Val, atr14Val)
-    ) {
-      const plan = buildDynamicSnrAdrPlan('SELL', sellEntry, allSupports, allResistances, adr14Val, atr14Val);
-      if (plan) {
-        const isFullStack = ema20Val < ema50Val && ema50Val < ema200Val && ema200Val < ema480Val && ema480Val < ema480Prev24;
-        const isAPlus = isFlip || (isFullStack && plan.rrRatio >= PATEN_RULES.aPlusMinRR);
-        const riskPercent = isAPlus ? PATEN_RULES.aPlusRiskPercent : PATEN_RULES.standardRiskPercent;
-        out.push({
-          type: 'SELL',
-          orderType: 'SELL_LIMIT',
-          executionType: 'LIMIT',
-          entryPrice: sellEntry,
-          stopLoss: plan.stopLoss,
-          takeProfit: plan.takeProfit,
-          riskPips: plan.riskPips,
-          rewardPips: plan.rewardPips,
-          rrRatio: plan.rrRatio,
-          setupGrade: isAPlus ? 'A+' : 'STD',
-          riskPercent,
-          snrLevelName: snrName,
-          patternLabel,
-          sessionName: sess.label,
-          ema480: Number(ema480Val.toFixed(2)),
-          ema200: Number(ema200Val.toFixed(2)),
-          ema50: Number(ema50Val.toFixed(2)),
-          ema20: Number(ema20Val.toFixed(2)),
-          rsi14: Number(rsi14Val.toFixed(1)),
-          atr14: Number(atr14Val.toFixed(2)),
-          adr14: Number(adr14Val.toFixed(2)),
-          closedBarTime: Number(c.time),
-        });
+    // 3C. Fallback Late-Month (mulai tgl >=16): Dynamic EMA20/50 Trend Pullback agar 100% bulan terisi!
+    if (!l3Added && utcDate >= PATEN_RULES.l3FallbackDayOfMonth && snr700.length > 0) {
+      const allS = snr700.filter((l) => l.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice);
+      const allR = snr700.filter((l) => l.type === 'RESISTANCE').sort((a, b) => a.basePrice - b.basePrice);
+      const tol = Math.max(0.8, adr14Val * 0.10);
+      if (allS.length > 0 && allR.length > 0) {
+        if (
+          Number(c.close) > ema20Val &&
+          ema20Val > ema50Val &&
+          Number(c.close) > Number(c.open) &&
+          (Number(c.close) - Number(c.low)) / range >= PATEN_RULES.l3FallbackStrongCloseRatio &&
+          c.low <= ema20Val + tol
+        ) {
+          const entry = Number(Math.min(c.close - 0.5, ema20Val).toFixed(2));
+          const plan = buildDynamicSnrAdrPlan('BUY', entry, allS, allR, adr14Val, atr14Val, PATEN_RULES.l3TpAdrMult, PATEN_RULES.l3FallbackTpAdrMult);
+          if (plan) {
+            out.push({
+              type: 'BUY',
+              orderType: 'BUY_LIMIT',
+              executionType: 'LIMIT',
+              entryPrice: entry,
+              stopLoss: plan.stopLoss,
+              takeProfit: plan.takeProfit,
+              riskPips: plan.riskPips,
+              rewardPips: plan.rewardPips,
+              rrRatio: plan.rrRatio,
+              layer: 3,
+              setupGrade: 'L3',
+              riskPercent: PATEN_RULES.l3RiskPercent,
+              snrLevelName: 'EMA20 Dynamic [L3]',
+              patternLabel: 'L3 Monthly EMA Pullback',
+              sessionName: sess.label,
+              ema480: Number(ema480Val.toFixed(2)),
+              ema200: Number(ema200Val.toFixed(2)),
+              ema50: Number(ema50Val.toFixed(2)),
+              ema20: Number(ema20Val.toFixed(2)),
+              rsi14: Number(rsi14Val.toFixed(1)),
+              atr14: Number(atr14Val.toFixed(2)),
+              adr14: Number(adr14Val.toFixed(2)),
+              closedBarTime: Number(c.time),
+            });
+          }
+        } else if (
+          Number(c.close) < ema20Val &&
+          ema20Val < ema50Val &&
+          Number(c.close) < Number(c.open) &&
+          (Number(c.high) - Number(c.close)) / range >= PATEN_RULES.l3FallbackStrongCloseRatio &&
+          c.high >= ema20Val - tol
+        ) {
+          const entry = Number(Math.max(c.close + 0.5, ema20Val).toFixed(2));
+          const plan = buildDynamicSnrAdrPlan('SELL', entry, allS, allR, adr14Val, atr14Val, PATEN_RULES.l3TpAdrMult, PATEN_RULES.l3FallbackTpAdrMult);
+          if (plan) {
+            out.push({
+              type: 'SELL',
+              orderType: 'SELL_LIMIT',
+              executionType: 'LIMIT',
+              entryPrice: entry,
+              stopLoss: plan.stopLoss,
+              takeProfit: plan.takeProfit,
+              riskPips: plan.riskPips,
+              rewardPips: plan.rewardPips,
+              rrRatio: plan.rrRatio,
+              layer: 3,
+              setupGrade: 'L3',
+              riskPercent: PATEN_RULES.l3RiskPercent,
+              snrLevelName: 'EMA20 Dynamic [L3]',
+              patternLabel: 'L3 Monthly EMA Pullback',
+              sessionName: sess.label,
+              ema480: Number(ema480Val.toFixed(2)),
+              ema200: Number(ema200Val.toFixed(2)),
+              ema50: Number(ema50Val.toFixed(2)),
+              ema20: Number(ema20Val.toFixed(2)),
+              rsi14: Number(rsi14Val.toFixed(1)),
+              atr14: Number(atr14Val.toFixed(2)),
+              adr14: Number(adr14Val.toFixed(2)),
+              closedBarTime: Number(c.time),
+            });
+          }
+        }
       }
     }
   }
@@ -637,9 +954,43 @@ export async function runLiveAutoEntryForAccount(
     time: Number(r.t || 0),
   }));
 
+  // Cek apakah bulan UTC berjalan sudah memiliki transaksi tereksekusi (untuk Layer 3 Smart Monthly Continuity!)
+  const closedDt = new Date(closedBarTime * 1000);
+  const monthStartSec = Math.floor(Date.UTC(closedDt.getUTCFullYear(), closedDt.getUTCMonth(), 1, 0, 0, 0) / 1000);
+  const monthTradeRow = db
+    .prepare(
+      `SELECT COUNT(*) as c FROM trades
+       WHERE account_id = ? AND is_deleted = 0 AND result IN ('TP', 'SL')
+         AND entry_time >= ?`
+    )
+    .get(accountId, monthStartSec) as { c: number };
+  const hasOpenThisMonth = classified.positions.some((rawPos) => {
+    const p = rawPos as Record<string, any>;
+    return p.source === 'TRADINGFORGE' && Number(p.openedAt || p.time || 0) >= monthStartSec;
+  });
+  const monthHasExecuted = (monthTradeRow?.c || 0) > 0 || hasOpenThisMonth;
+
+  const sliceForSnr = candles.slice(0, closedIdx + 1);
+  const snrLevels700 = detectSnrLevels(sliceForSnr, { maxLookbackBars: PATEN_RULES.lookbackBars });
+  const snrLevels1500 = PATEN_RULES.l2Enabled
+    ? detectSnrLevels(sliceForSnr, { maxLookbackBars: PATEN_RULES.l2LookbackBars })
+    : [];
+  const snrLevels350 =
+    PATEN_RULES.l3Enabled && !monthHasExecuted && closedDt.getUTCDate() >= PATEN_RULES.l3StartDayOfMonth
+      ? detectSnrLevels(sliceForSnr, {
+          maxLookbackBars: PATEN_RULES.l3LookbackBars,
+          pivotLeft: PATEN_RULES.l3PivotLeft,
+          pivotRight: PATEN_RULES.l3PivotRight,
+        })
+      : [];
+
   const candidates = evaluateOpsiE3OnClosedCandle({
     candles,
     closedIdx,
+    snrLevels: snrLevels700,
+    snrLevels1500,
+    snrLevels350,
+    monthHasExecuted,
     hasBuy,
     hasSell,
     activeOrders,
@@ -673,7 +1024,7 @@ export async function runLiveAutoEntryForAccount(
       lot,
       acc.operation_mode === 'SMART_RECOVERY' ? 1 : 0,
       expiresAt,
-      `Auto Live 1B-Plus B-MAX [${cand.setupGrade} ${cand.riskPercent}%] (${cand.patternLabel} • ${cand.snrLevelName} • RR 1:${cand.rrRatio} • RSI ${cand.rsi14} • ADR $${cand.adr14})`,
+      `Auto Live S6 [L${cand.layer} ${cand.setupGrade} ${cand.riskPercent}%] (${cand.patternLabel} • ${cand.snrLevelName} • RR 1:${cand.rrRatio} • RSI ${cand.rsi14} • ADR $${cand.adr14})`,
       now,
       now
     );

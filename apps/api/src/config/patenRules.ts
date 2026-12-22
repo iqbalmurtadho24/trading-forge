@@ -51,16 +51,42 @@ export const PATEN_RULES = Object.freeze({
   fallbackTpAdrMult: 0.65,       // Fallback TP terhadap ADR-14 saat tidak ada SNR lawan dalam rentang
   skipPlacementHoursUtc: Object.freeze([12, 13, 14, 15]), // Jeda pasang limit 12:00-15:59 UTC (19:00-22:59 WIB)
   skipPlacementDaysUtc: Object.freeze([5]), // Skip pasang order baru hari Jumat UTC (risiko penutupan pekan)
-  strategyProfile: 'F6B_1B_PLUS_B_MAX' as const,
+  strategyProfile: 'H2_1_MAX_PRO_S6' as const,
   noRunningTpSlIntervention: true, // Wajib Fixed TP/SL: DILARANG BE/trailing/geser TP-SL saat posisi sudah running!
   minRR: 1.0,
   maxRR: 3.0,
   marginRiskPercent: 3.0,        // Fallback / referensi margin cap dasar
-  riskSizingMode: 'TIERED_FIXED_RISK' as const, // 1B-Plus B-MAX: Fixed Risk bertingkat per SL
-  standardRiskPercent: 3.0,      // Setup 1B Standar: Fixed Risk 3.0% equity per SL
-  aPlusRiskPercent: 4.5,         // Setup 1B Grade A+ (Flip SBR/RBS atau Full EMA Stack + RR >= 1:1.5): Fixed Risk 4.5% equity per SL
+  riskSizingMode: 'TIERED_FIXED_RISK' as const, // S6 3-Layer Adaptive Fixed-Risk per SL
+  standardRiskPercent: 3.0,      // Layer 1 Setup 1B Standar: Fixed Risk 3.0% equity per SL
+  aPlusRiskPercent: 4.5,         // Layer 1 Grade A+ (Flip SBR/RBS atau Full EMA Stack + RR >= 1:1.5): Fixed Risk 4.5% equity per SL
   aPlusMinRR: 1.5,               // Syarat minimal RR untuk Grade A+ jalur Full EMA Stack
   maxRiskMarginPercent: 15.0,    // Plafon keamanan maksimal margin terpakai 15% per order
+  // Layer 2 — Mayor Flip Institutional (SNR 1.500 Bar • RBS/SBR + SC65 + EMA200 + RSI 50-80/20-50)
+  l2Enabled: true,
+  l2LookbackBars: 1500,
+  l2StrongCloseRatio: 0.65,
+  l2RsiBuyMin: 50,
+  l2RsiBuyMax: 80,
+  l2RsiSellMin: 20,
+  l2RsiSellMax: 50,
+  l2RiskPercent: 2.5,
+  l2TpAdrMult: 0.65,
+  l2FallbackTpAdrMult: 0.50,
+  l2MaxSameDir: 1,
+  l2MaxTotal: 2,
+  // Layer 3 — Smart Monthly Continuity (HANYA aktif mulai tgl >= 10 jika bulan berjalan masih 0 transaksi!)
+  l3Enabled: true,
+  l3StartDayOfMonth: 10,
+  l3FallbackDayOfMonth: 16,
+  l3LookbackBars: 350,
+  l3PivotLeft: 6,
+  l3PivotRight: 3,
+  l3StrongCloseRatio: 0.60,
+  l3FallbackStrongCloseRatio: 0.65,
+  l3RiskPercent: 1.0,
+  l3TpAdrMult: 0.70,
+  l3FallbackTpAdrMult: 0.50,
+  l3MaxActive: 1,
   autoCancelHours: 48,
   staleLimitHours: 24,
   defaultLotSize: 1.9,

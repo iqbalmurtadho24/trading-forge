@@ -879,7 +879,7 @@ async function renderChartPage(stage, acc) {
                 <input id="ord-entry" type="number" step="0.01" required value="${defEntry.toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none focus:border-amber-500">
               </div>
               <div>
-                <label class="block text-[11px] tf-text-muted mb-1">Lot (Risk 3% / A+ 4.5%)</label>
+                <label class="block text-[11px] tf-text-muted mb-1">Lot (S6: 3% / A+ 4.5% / L2 2.5% / L3 1%)</label>
                 <input id="ord-lot" type="number" step="0.01" min="0.01" max="50" required value="${Number(acc.recommendedLot || 0.3).toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none focus:border-amber-500">
               </div>
             </div>
@@ -901,13 +901,13 @@ async function renderChartPage(stage, acc) {
 
         <div class="p-3 rounded-xl tf-surface-2 text-[11px] space-y-1.5">
           <div class="flex justify-between"><span class="tf-text-muted">Equity ${esc(acc.platform)} Terbaru</span><span id="ord-live-equity" class="font-mono-num font-bold text-slate-100">${fmtUsd(acc.equity || acc.balance)} (1:${acc.leverage || 100})</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Tiered Risk (Std / A+)</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">3.0% (${fmtUsd((acc.equity || acc.balance || 0) * 0.03)}) / A+ 4.5% (${fmtUsd((acc.equity || acc.balance || 0) * 0.045)})</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Tiered Risk S6 (L1/L2/L3)</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">L1 3%/A+ 4.5% • L2 2.5% • L3 1.0%</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Support S1 Terdekat</span><span class="font-mono-num font-bold text-emerald-400">${nearestSup ? nearestSup.price.toFixed(2) : '-'}</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Resistance R1 Terdekat</span><span class="font-mono-num font-bold text-rose-400">${nearestRes ? nearestRes.price.toFixed(2) : '-'}</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (1B-Plus B-MAX)</span><span class="font-bold text-sky-400">SNR 700 • EMA 20/50/200+Slope • Daily EMA480 • RSI • ≥65%</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Kuota &amp; SL/TP Dinamis</span><span class="font-bold text-emerald-400">Maks 2/Arah (SNR Beda) • 1.0 ADR14 • RR 1:1–1:3 (Max $50)</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Filter Waktu &amp; Cooldown</span><span class="font-bold text-amber-400">Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Sinkron Live = Backtest</span><span class="font-bold text-amber-400">100% Identik (Candle H1 Tutup • C+1)</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Layer 1 Sniper (SNR 700)</span><span class="font-bold text-sky-400">EMA 20/50/200+Slope • EMA480 • RSI 55–78 • ≥65%</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Layer 2 Mayor Flip (SNR 1500)</span><span class="font-bold text-emerald-400">RBS/SBR 1500 • EMA200 • RSI 50–80 • TP 0.65 ADR</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Layer 3 Monthly Continuity</span><span class="font-bold text-purple-400">Aktif Tgl ≥10 jika 0 Trade/Bln (100% Terisi • Risk 1%)</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Sinkron Live = Backtest = Rec</span><span class="font-bold text-amber-400">100% Identik (S6 3-Layer • H1 C+1 • Fixed TP/SL)</span></div>
         </div>
       </div>
     </div>
@@ -1066,7 +1066,7 @@ function renderChartBottomBody(acc, execRes, candles) {
             <i class="bi ${extPositions.length > 0 ? 'bi-exclamation-triangle-fill' : 'bi-check-circle-fill'} mr-1"></i>
             ${extPositions.length} Posisi LUAR TF • ${tfPositions.length} Posisi PENOLONG TF ${S.recSyncedToChart ? '(Ditampilkan di Chart)' : ''}
           </span>
-          <span class="font-mono-num text-[11px] text-amber-400 font-bold">Equity ${esc(acc.platform)}: ${fmtUsd(acc.equity || acc.balance)} • Lot Penolong (Margin 3%): ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span>
+          <span class="font-mono-num text-[11px] text-amber-400 font-bold">Equity ${esc(acc.platform)}: ${fmtUsd(acc.equity || acc.balance)} • Engine Penolong S6 (L1 3%/4.5% • L2 2.5% • L3 1.0%)</span>
           <span class="font-mono-num tf-text-muted">Titik Open Terakhir: Bar #${lastOpenIdx} → Sekarang (Bar #${candles.length})</span>
         </div>
         ${positions.length === 0 ? `<div class="tf-text-muted">Tidak ada posisi floating aktif di broker. Mode akun saat ini: <strong>NORMAL</strong>.</div>` : `
@@ -1556,6 +1556,7 @@ function mountBrokerChart(candles, snrLevels, positions) {
       S.btOrders = [];
       S.btActiveOrders = [];
       S.btRecentSl = [];
+      S.btMonthHasExecuted = new Set();
       S.btRealizedPnl = 0;
       S.btSeq = 1;
       const sStart = Math.max(0, S.btIdx - 6000);
@@ -1660,8 +1661,8 @@ function renderBtHudInner() {
       <div class="font-mono-num font-bold text-sm ${netUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtUsd(eq.equity)}</div>
     </div>
     <div>
-      <div class="tf-text-muted text-[10px]">Risk Sizing (1B-Plus B-MAX)</div>
-      <div class="font-mono-num font-bold text-sm text-amber-400">3.0% / A+ 4.5% <span class="text-[10px] tf-text-muted">(Cap 15% Mg)</span></div>
+      <div class="tf-text-muted text-[10px]">Risk Sizing S6 (3-Layer)</div>
+      <div class="font-mono-num font-bold text-sm text-amber-400">L1 3/4.5% • L2 2.5% • L3 1%</div>
     </div>
     <div><div class="tf-text-muted text-[10px]">Pending / Running</div><div class="font-mono-num font-bold text-sm"><span class="text-amber-400">${pending}</span> / <span class="text-sky-400">${running}</span></div></div>
     <div><div class="tf-text-muted text-[10px]">TP / SL / Cancel 24J</div><div class="font-mono-num font-bold text-sm"><span class="text-emerald-400">${tp}</span> / <span class="text-rose-400">${sl}</span> / <span class="text-purple-400">${cancel}</span></div></div>
@@ -1785,8 +1786,12 @@ function renderBtOrdersLogInner() {
       pnlCell = '<span class="tf-text-muted">$0.00</span>';
     }
     const gradeBadge = o.setupGrade === 'A+'
-      ? '<span class="ml-1 px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 font-sans font-extrabold text-[9px]">A+ 4.5%</span>'
-      : '<span class="ml-1 px-1 py-0.5 rounded bg-sky-500/15 text-sky-300 font-sans font-bold text-[9px]">3.0%</span>';
+      ? '<span class="ml-1 px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 font-sans font-extrabold text-[9px]">L1 A+ 4.5%</span>'
+      : o.setupGrade === 'L2'
+      ? '<span class="ml-1 px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-sans font-extrabold text-[9px]">L2 2.5%</span>'
+      : o.setupGrade === 'L3'
+      ? '<span class="ml-1 px-1 py-0.5 rounded bg-purple-500/20 text-purple-300 font-sans font-extrabold text-[9px]">L3 1.0%</span>'
+      : '<span class="ml-1 px-1 py-0.5 rounded bg-sky-500/15 text-sky-300 font-sans font-bold text-[9px]">L1 3.0%</span>';
     return `<tr class="hover:bg-[var(--surface-2)]/50 ${alreadySaved ? 'opacity-70' : ''}">
       <td class="py-1.5 pr-2 tf-text-muted">${o.no}</td>
       <td class="py-1.5 pr-2 whitespace-nowrap">${dt}</td>
@@ -1908,28 +1913,33 @@ function updateBtUi() {
 
 function ensureSnrTracker(allCandles) {
   if (!S.btSnrTracker && window.TFEngine && allCandles && allCandles.length) {
-    S.btSnrTracker = window.TFEngine.createFastSnrTracker(allCandles);
+    S.btSnrTracker = window.TFEngine.createFastSnrTracker(allCandles, { maxLookbackBars: 700, pivotLeft: 8, pivotRight: 4 });
+    S.btSnrTracker1500 = window.TFEngine.createFastSnrTracker(allCandles, { maxLookbackBars: 1500, pivotLeft: 8, pivotRight: 4, skipIndicators: true });
+    S.btSnrTracker350 = window.TFEngine.createFastSnrTracker(allCandles, { maxLookbackBars: 350, pivotLeft: 6, pivotRight: 3, skipIndicators: true });
   }
   return S.btSnrTracker;
 }
 
 /**
- * stepBacktestEngine — 100% REAL LIVE PARITY OPSI F6-B (IDENTIK BIT-FOR-BIT DENGAN BACKEND liveStrategyRunner.ts!)
- * - Zero Look-Ahead: Order dipasang setelah candle H1 tutup (C), baru bisa terjemput di candle C+1 dst.
- * - Momentum Tren EMA 20/50/200 + Slope (EMA200 24H & EMA50 12H) + RSI(14) Searah (50..80 BUY / 20..50 SELL).
- * - Candle Searah Tren + Strong Close >= 65% + Konfirmasi Candlestick di SNR (Rejection / Pin Bar / Engulfing / RBS-SBR).
- * - Skip Jumat (UTC) & Skip News Overlap 12:00-15:59 UTC (19:00-22:59 WIB) + Cooldown SL 48 Jam.
- * - SL & TP Dinamis SNR + ADR-14 (RR 1:1.00 .. 1:1.55, Plafon TP & SL <= $50 / 500p, NOL intervensi saat running!).
+ * stepBacktestEngine — 100% REAL LIVE PARITY S6 (H2-1 MAX-PRO 3-LAYER • IDENTIK BIT-FOR-BIT DENGAN BACKEND liveStrategyRunner.ts!)
+ * - Layer 1 (Sniper 1B-Plus B-MAX, SNR 700): EMA 20/50/200+Slope + Daily EMA480 + RSI 55-78/22-45 + Strong Close >=65% + PinBar/Engulfing + Skip Jumat/12-15 UTC + Risk 3%/A+ 4.5%.
+ * - Layer 2 (Mayor Flip Institutional, SNR 1.500): Level Flip RBS/SBR 1500 + Strong Close >=65% + EMA200 + RSI 50-80/20-50 + TP 0.65 ADR + Risk 2.5%.
+ * - Layer 3 (Smart Monthly Continuity): HANYA aktif tgl >=10 jika bulan UTC berjalan masih 0 transaksi (SNR 700/350 + fallback EMA20/50 tgl >=16, Risk 1.0%, TP 0.70 ADR) -> 100% bulan terisi!
  */
 function stepBacktestEngine(allCandles, endIdx) {
   if (!window.TFEngine || !allCandles || endIdx < 25) return;
   const candle = allCandles[endIdx - 1];
   const prevCandle = allCandles[endIdx - 2];
+  if (!S.btMonthHasExecuted) S.btMonthHasExecuted = new Set();
 
-  // 1. Evaluasi HANYA order aktif (maks 2) — O(1), Zero Look-Ahead & Fixed TP/SL tanpa intervensi!
+  // 1. Evaluasi HANYA order aktif (maks 3) — O(1), Zero Look-Ahead & Fixed TP/SL tanpa intervensi!
   if (S.btActiveOrders.length > 0) {
     const curEqBefore = getBtCurrentEquityAndLot();
     const evalRes = window.TFEngine.evaluateOrdersOnCandle(S.btActiveOrders, candle, curEqBefore.lot);
+    for (let j = 0; j < evalRes.newlyOpened.length; j++) {
+      const op = evalRes.newlyOpened[j];
+      if (op && op.entryTime) S.btMonthHasExecuted.add(new Date(Number(op.entryTime) * 1000).toISOString().slice(0, 7));
+    }
     const nextActive = [];
     for (let i = 0; i < evalRes.updatedOrders.length; i++) {
       const updated = evalRes.updatedOrders[i];
@@ -1941,35 +1951,37 @@ function stepBacktestEngine(allCandles, endIdx) {
         nextActive.push(updated);
       } else if (updated.status === 'CLOSED_TP' || updated.status === 'CLOSED_SL') {
         S.btRealizedPnl += Number(updated.pnl || 0);
+        if (updated.entryTime) S.btMonthHasExecuted.add(new Date(Number(updated.entryTime) * 1000).toISOString().slice(0, 7));
         if (updated.status === 'CLOSED_SL') {
           S.btRecentSl.push({ type: updated.type, price: Number(updated.entryPrice), time: Number(candle.time) });
-          if (S.btRecentSl.length > 25) S.btRecentSl.shift();
+          if (S.btRecentSl.length > 30) S.btRecentSl.shift();
         }
       }
     }
     S.btActiveOrders = nextActive;
   }
 
-  // 2. Cek kuota 1B-Plus B-MAX (maks 2/arah, total maks 3), Jumat & News Overlap SEBELUM menghitung SNR (hemat CPU pada 130k bar!)
+  // 2. Hitung SNR 700 + 1500 (+ 350 khusus jika L3 eligible) via precomputed trackers (O(1) per bar!)
   const buyCount = S.btActiveOrders.filter((o) => o.type === 'BUY').length;
   const sellCount = S.btActiveOrders.filter((o) => o.type === 'SELL').length;
   const hasBuy = buyCount >= 2;
   const hasSell = sellCount >= 2;
-  let activeCount = S.btActiveOrders.length;
+  const activeCount = S.btActiveOrders.length;
   const isFinalBar = endIdx >= allCandles.length;
-  const dt = new Date(Number(candle.time) * 1000);
-  const utcHour = dt.getUTCHours();
-  const utcDay = dt.getUTCDay();
-  const blockedTime = (utcHour >= 12 && utcHour <= 15) || utcDay === 5;
+  if ((activeCount >= 3 || (hasBuy && hasSell)) && !isFinalBar) return;
 
-  if ((activeCount >= 3 || (hasBuy && hasSell) || blockedTime) && !isFinalBar) return;
-
-  // 3. Hitung SNR dinamis + EMA480/200/50/20 + RSI14 + ATR14 + ADR14 via precomputed tracker
   const tracker = ensureSnrTracker(allCandles);
   const dynamicSnr = tracker ? tracker.getLevelsAt(endIdx) : window.TFEngine.calculateSNRLevels(allCandles.slice(0, endIdx));
   S.btDynamicSnr = dynamicSnr;
+  if (activeCount >= 3 || (hasBuy && hasSell)) return;
 
-  if (activeCount >= 3 || (hasBuy && hasSell) || blockedTime || dynamicSnr.length === 0) return;
+  const snr1500 = S.btSnrTracker1500 ? S.btSnrTracker1500.getLevelsAt(endIdx) : [];
+  const dt = new Date(Number(candle.time) * 1000);
+  const curYm = dt.toISOString().slice(0, 7);
+  const monthHasExecuted = S.btMonthHasExecuted.has(curYm);
+  const snr350 = (!monthHasExecuted && dt.getUTCDate() >= 10 && activeCount === 0 && S.btSnrTracker350)
+    ? S.btSnrTracker350.getLevelsAt(endIdx)
+    : [];
 
   const ema480Val = tracker ? tracker.getEma480At(endIdx) : Number(candle.close);
   const ema480Prev24 = tracker ? tracker.getEma480Prev24At(endIdx) : Number(candle.close);
@@ -1982,11 +1994,14 @@ function stepBacktestEngine(allCandles, endIdx) {
   const atr14Val = tracker ? tracker.getAtr14At(endIdx) : 2.5;
   const adr14Val = tracker ? tracker.getAdr14At(endIdx) : 15.0;
 
-  // 4. Evaluasi Sinyal 1B-Plus B-MAX (100% identik bit-for-bit dengan backend Live Auto-Entry!)
+  // 3. Evaluasi Sinyal S6 3-Layer (100% identik bit-for-bit dengan backend Live Auto-Entry!)
   const setups = window.TFEngine.evaluateOpsiE3OnClosedCandle({
     candle,
     prevCandle,
     snrLevels: dynamicSnr,
+    snrLevels1500: snr1500,
+    snrLevels350: snr350,
+    monthHasExecuted,
     ema480Val,
     ema480Prev24,
     ema200Val,
@@ -2016,6 +2031,13 @@ function stepBacktestEngine(allCandles, endIdx) {
       curEq.lev,
       15.0
     );
+    const tagStr = st.setupGrade === 'A+'
+      ? ' [L1 A+ 4.5%]'
+      : st.setupGrade === 'L2'
+      ? ' [L2 2.5%]'
+      : st.setupGrade === 'L3'
+      ? ' [L3 1.0%]'
+      : ' [L1 3.0%]';
     const ord = {
       _idx: S.btOrders.length,
       id: `bt_${S.btSeq}_${candle.time}`,
@@ -2024,6 +2046,7 @@ function stepBacktestEngine(allCandles, endIdx) {
       executionType: 'LIMIT',
       status: 'PENDING',
       lot: dynLot,
+      layer: st.layer || 1,
       setupGrade: st.setupGrade || 'STD',
       riskPercent: st.riskPercent || 3.0,
       entryPrice: st.entryPrice,
@@ -2031,7 +2054,7 @@ function stepBacktestEngine(allCandles, endIdx) {
       takeProfit: st.takeProfit,
       entryTime: candle.time,
       snrLevelName: st.snrLevelName,
-      patternLabel: `${st.patternLabel}${st.setupGrade === 'A+' ? ' [A+ 4.5%]' : ' [3.0%]'}`,
+      patternLabel: `${st.patternLabel}${tagStr}`,
       sessionName: st.sessionName,
       riskPips: st.riskPips,
       rewardPips: st.rewardPips,
@@ -2094,11 +2117,12 @@ window.btSetInternalStartEquity = async function (val) {
     S.btOrders = [];
     S.btActiveOrders = [];
     S.btRecentSl = [];
+    S.btMonthHasExecuted = new Set();
     S.btRealizedPnl = 0;
     S.btSeq = 1;
     if (cs.length >= 25) stepBacktestEngine(cs, S.btIdx);
     renderCurrentPage();
-    toast(`Equity awal INTERNAL disamakan ke ${fmtUsd(num)} (Lot Margin Used 3% otomatis menyesuaikan).`);
+    toast(`Equity awal INTERNAL disamakan ke ${fmtUsd(num)} (Risk S6 3%/4.5%/2.5%/1% otomatis menyesuaikan).`);
   }
 };
 
@@ -2138,13 +2162,17 @@ window.openVisualBacktest = async function () {
   }
 
   const cs = S.chartData?.candles || [];
-  S.btSnrTracker = window.TFEngine ? window.TFEngine.createFastSnrTracker(cs) : null;
+  S.btSnrTracker = null;
+  S.btSnrTracker1500 = null;
+  S.btSnrTracker350 = null;
+  ensureSnrTracker(cs);
   // Mulai dari Bar 200 agar EMA200 sudah matang sejak bar pertama (100% sinkron Live!)
   S.btStartIdx = Math.min(cs.length, cs.length >= 205 ? 200 : 25);
   S.btIdx = S.btStartIdx;
   S.btOrders = [];
   S.btActiveOrders = [];
   S.btRecentSl = [];
+  S.btMonthHasExecuted = new Set();
   S.btRealizedPnl = 0;
   S.btSeq = 1;
   if (cs.length >= 25) stepBacktestEngine(cs, S.btIdx);
@@ -2172,11 +2200,15 @@ window.btJumpStart = function () {
   stopAllTimers();
   updateBtPlayBtnVisual(false);
   const cs = S.chartData?.candles || [];
-  S.btSnrTracker = window.TFEngine ? window.TFEngine.createFastSnrTracker(cs) : null;
+  S.btSnrTracker = null;
+  S.btSnrTracker1500 = null;
+  S.btSnrTracker350 = null;
+  ensureSnrTracker(cs);
   S.btIdx = Math.min(cs.length, cs.length >= 205 ? 200 : 25);
   S.btOrders = [];
   S.btActiveOrders = [];
   S.btRecentSl = [];
+  S.btMonthHasExecuted = new Set();
   S.btRealizedPnl = 0;
   S.btSeq = 1;
   stepBacktestEngine(cs, S.btIdx);
@@ -2501,10 +2533,14 @@ window.startRecoveryBacktest = function () {
   S.btOrders = [];
   S.btActiveOrders = [];
   S.btRecentSl = [];
+  S.btMonthHasExecuted = new Set();
   S.btRealizedPnl = 0;
   S.btSeq = 1;
   if (candles.length >= 25) {
-    S.btSnrTracker = window.TFEngine ? window.TFEngine.createFastSnrTracker(candles) : null;
+    S.btSnrTracker = null;
+    S.btSnrTracker1500 = null;
+    S.btSnrTracker350 = null;
+    ensureSnrTracker(candles);
     stepBacktestEngine(candles, S.recIdx);
   }
   renderCurrentPage();
@@ -2541,6 +2577,7 @@ window.recBtReset = function () {
   S.btOrders = [];
   S.btActiveOrders = [];
   S.btRecentSl = [];
+  S.btMonthHasExecuted = new Set();
   S.btRealizedPnl = 0;
   S.btSeq = 1;
   stepBacktestEngine(cs, S.recIdx);
@@ -2959,7 +2996,7 @@ async function renderStatistikPage(stage, acc) {
           <i class="bi bi-lock-fill text-amber-400"></i>
           <span>Dashboard Statistik Lengkap (${esc(acc.platform)} #${esc(acc.login)})</span>
         </div>
-        <div class="tf-text-muted">Rule Paten <strong>1B-Plus B-MAX</strong> (100% Sinkron Live = Backtest = Smart Recovery): LIMIT ONLY • H1 • SNR 700 Bar • EMA 20/50/200 + Slope + Daily EMA480 • RSI(14) 55–78 / 22–45 • Strong Close ≥65% • Maks 2/Arah (SNR Beda ≥0.35 ADR) • SL/TP Dinamis 1.0 ADR-14 (RR 1:1–1:3, Max $50/500p) • Exp 24J • Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J • <strong>Tiered Fixed Risk 3.0% / Grade A+ 4.5%</strong> • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
+        <div class="tf-text-muted">Rule Paten <strong>S6 (H2-1 MAX-PRO 3-Layer — 100% Bulan Terisi)</strong> (Sinkron Live = Backtest = Smart Recovery): <strong>L1 Sniper SNR 700</strong> (EMA 20/50/200+Slope+EMA480 • RSI 55–78 • Risk 3%/A+ 4.5%) • <strong>L2 Mayor Flip SNR 1.500</strong> (RBS/SBR + SC ≥65% + EMA200 + RSI 50–80 • TP 0.65 ADR • Risk 2.5%) • <strong>L3 Monthly Continuity</strong> (Aktif Tgl ≥10 jika 0 trade/bln • Risk 1.0%) • Fixed TP/SL Max $50/500p • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="openPage('sop')" class="px-3 py-1.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Aturan Baku →</button>
@@ -3002,7 +3039,7 @@ async function renderStatistikPage(stage, acc) {
       <div class="tf-surface rounded-2xl p-4 space-y-1 border-emerald-500/25">
         <div class="text-[11px] tf-text-muted font-semibold">Total Profit ($)</div>
         <div class="font-mono-num font-bold text-xl ${(k.netPnlUsd || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtUsd(k.netPnlUsd || 0, true)}</div>
-        <div class="text-[11px] font-mono-num font-bold ${(k.totalProfitPercent || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pctStr(k.totalProfitPercent)} dari Equity ${fmtUsd(equityBase)} (Tiered Risk 3% / A+ 4.5%)</div>
+        <div class="text-[11px] font-mono-num font-bold ${(k.totalProfitPercent || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pctStr(k.totalProfitPercent)} dari Equity ${fmtUsd(equityBase)} (S6 3-Layer Risk)</div>
       </div>
       <div class="tf-surface rounded-2xl p-4 space-y-1">
         <div class="text-[11px] tf-text-muted font-semibold">Avg. Profit / Trade</div>
@@ -3345,30 +3382,29 @@ function renderSopPage(stage) {
     <div class="tf-surface rounded-2xl p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — SOP Paten 1B-Plus B-MAX (Agresif Terukur • 100% Live = Backtest)</h2>
-          <p class="text-xs tf-text-muted mt-0.5">Seluruh parameter terkunci permanen &amp; otomatis beradaptasi terhadap garis SNR serta Daily Range (ADR 14 hari) tiap era — dijalankan identik bit-for-bit pada Visual Backtest H1, Smart Recovery, maupun Auto-Entry Live MT4/MT5.</p>
+          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — SOP Paten S6 (H2-1 MAX-PRO 3-Layer • 100% Bulan Terisi)</h2>
+          <p class="text-xs tf-text-muted mt-0.5">Arsitektur 3-Layer adaptif yang menggabungkan Sniper SNR 700, Mayor Flip Institutional SNR 1.500, dan Smart Monthly Continuity (100% bulan terisi) — dijalankan identik bit-for-bit di Visual Backtest H1, Smart Recovery, dan Live Auto-Entry MT4/MT5.</p>
         </div>
-        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>SOP 1B-Plus B-MAX</span>
+        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>SOP Paten S6</span>
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Pair, TF &amp; Lookback SNR</div><div class="font-heading font-bold text-sm mt-1">XAUUSD • H1 • SNR 700 Bar</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota Aktif</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 2/Arah SNR Beda • Total 3)</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfluensi Tren &amp; Makro</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50/200 + Slope • Daily EMA 480 • RSI(14)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Arsitektur Multi-SNR (H1)</div><div class="font-heading font-bold text-sm mt-1">L1: 700 • L2: 1.500 Flip • L3: 700/350</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota Aktif</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 2/Arah • Total 3)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfluensi Tren &amp; Makro</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50/200+Slope • Daily EMA 480 • RSI</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfirmasi Candle di SNR</div><div class="font-heading font-bold text-sm mt-1 text-cyan-400">Candle Searah • Strong Close ≥ 65%</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL &amp; TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">SNR + 1.0 ADR14 • RR 1:1–1:3 (Max $50)</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Tiered Fixed-Risk Sizing</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Std 3.0% / Grade A+ 4.5% (Cap Mg 15%)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL &amp; TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">L1 1.0 • L2 0.65 • L3 0.70 ADR (Max $50)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Tiered Fixed-Risk Sizing</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">L1 3/4.5% • L2 2.5% • L3 1.0% (Cap 15%)</div></div>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2 border border-sky-500/25">
-          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry SOP 1B-Plus B-MAX (100% Real Live = Backtest = Smart Recovery)</div>
+          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-layers-fill mr-1"></i>Aturan 3-Layer SOP Paten S6 (100% Real Live = Backtest = Smart Recovery)</div>
           <ul class="space-y-1.5 tf-text-muted list-disc pl-4">
-            <li><strong class="text-slate-200">Triple EMA (20/50/200) + Slope + Daily Macro EMA 480:</strong> <span class="text-emerald-400">BUY LIMIT</span> wajib <strong>Close &gt; EMA 20, 50, 200, &amp; EMA 480</strong> dengan kemiringan naik (<em>EMA50 &gt; 12 bar lalu</em> &amp; <em>EMA200 &gt; 24 bar lalu</em>). <span class="text-rose-400">SELL LIMIT</span> kebalikannya.</li>
-            <li><strong class="text-slate-200">RSI(14) Momentum &amp; Strong Close ≥ 65% di SNR 700 Bar:</strong> BUY saat <strong>RSI 55–78</strong>; SELL saat <strong>RSI 22–45</strong>. Candle konfirmasi H1 wajib searah tren, ditutup kuat <strong>≥ 65%</strong> rentang candle, dan menyentuh SNR dengan Rejection / Pin Bar / Engulfing / RBS-SBR Retest.</li>
-            <li><strong class="text-slate-200">Maks 2 Posisi Searah di Level SNR Berbeda (Total Maks 3):</strong> Sistem boleh menambah posisi ke-2 searah tren jika muncul setup 1B valid baru pada level SNR berbeda (jarak minimal <strong>max($3, 0,35 × ADR-14)</strong> — anti duplikat di harga sama).</li>
-            <li><strong class="text-slate-200">SL &amp; TP Dinamis SNR + Daily Range (1.0 ADR-14):</strong> RR <strong>tidak flat</strong> (dinamis <strong>1:1.00 s/d 1:3.00</strong> mengikuti garis SNR lawan hingga <strong>1.0× ADR 14 hari</strong>), dengan plafon mutlak TP &amp; SL <strong>≤ $50.00 (500 pips / 50 poin)</strong>.</li>
-            <li><strong class="text-slate-200">Smart Tiered Fixed-Risk per SL &amp; Tanpa Intervensi Running:</strong> Risiko per SL dikunci <strong>3,0%</strong> untuk setup Standar dan otomatis naik ke <strong>4,5%</strong> untuk <strong>Grade A+</strong> (Level Flip <em>SBR/RBS</em> <strong>atau</strong> <em>Full EMA Stack 20/50/200/480 + Slope</em> dengan <em>R:R ≥ 1:1,5</em>), dengan plafon margin aman maks <strong>15%</strong>. Begitu order aktif (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
+            <li><strong class="text-amber-400">Layer 1 — Sniper Utama (1B-Plus B-MAX • SNR 700 Bar • Risk 3,0% / Grade A+ 4,5%):</strong> Wajib <strong>Close searah EMA 20/50/200 + Slope + Daily EMA 480</strong>, RSI 55–78 (BUY) / 22–45 (SELL), Candle Searah <strong>Strong Close ≥ 65%</strong>, PinBar/Engulfing/RBS-SBR, TP Cap <strong>1,00 ADR</strong>, Skip Jumat &amp; 12–15 UTC. <em>Grade A+ (4,5%)</em> untuk Level Flip SBR/RBS atau Full EMA Stack + R:R ≥ 1:1,5.</li>
+            <li><strong class="text-emerald-400">Layer 2 — Mayor Flip Institutional (SNR 1.500 Bar • Risk 2,5%):</strong> Khusus level <strong>Flip RBS/SBR</strong> di SNR Mayor <strong>1.500 Bar</strong> + Candle Searah <strong>Strong Close ≥ 65%</strong> + Searah <strong>EMA 200</strong> + <strong>RSI(14) searah (50–80 BUY / 20–50 SELL)</strong>, TP Cap <strong>0,65 ADR</strong> (maks 1/arah, total 2 aktif).</li>
+            <li><strong class="text-purple-400">Layer 3 — Smart Monthly Continuity (100% Bulan Terisi • Risk 1,0%):</strong> Tidur total jika bulan berjalan sudah ada transaksi dari L1/L2. Baru aktif otomatis mulai <strong>tanggal ≥ 10</strong> jika bulan UTC berjalan masih <strong>0 transaksi</strong> (SNR 700/350 searah EMA 50, fallback EMA 20/50 pullback mulai tanggal ≥ 16, TP Cap <strong>0,70 ADR</strong>).</li>
+            <li><strong class="text-slate-200">SL &amp; TP Dinamis Non-Flat + Tanpa Intervensi Running:</strong> RR dinamis <strong>1:1.00 – 1:3.00</strong> dengan plafon mutlak TP &amp; SL <strong>≤ $50.00 (500 pips)</strong> dan plafon margin aman maks <strong>15%</strong>. Begitu posisi aktif (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
           </ul>
         </div>
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2">
