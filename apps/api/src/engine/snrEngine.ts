@@ -102,12 +102,36 @@ export function getXauusdSession(timestampSec = Math.floor(Date.now() / 1000)): 
 export function calculateMarginUsedLot(
   equity: number,
   leverage = 100,
-  riskPercent = PATEN_RULES.marginRiskPercent
+  riskPercent: number = PATEN_RULES.marginRiskPercent
 ): number {
   const eq = equity > 0 ? equity : 10000;
   const lev = leverage > 0 ? leverage : 100;
   const marginUsed = eq * (riskPercent / 100);
   let lot = Math.floor(((marginUsed * lev) / 100000) * 100) / 100;
+  if (lot < 0.01) lot = 0.01;
+  if (lot > 50.0) lot = 50.0;
+  return Number(lot.toFixed(2));
+}
+
+/**
+ * 2B. Fixed-Risk per SL Lot Calculator (1B-Plus B-MAX: Tiered Risk 3.0% Standar / 4.5% Grade A+)
+ * Setiap SL selalu terukur exact % equity, dengan plafon margin aman maks 15% equity.
+ */
+export function calculateFixedRiskLot(
+  equity: number,
+  slPips: number,
+  riskPercent: number = PATEN_RULES.standardRiskPercent,
+  leverage = 100,
+  maxMarginPercent: number = PATEN_RULES.maxRiskMarginPercent
+): number {
+  const eq = equity > 0 ? equity : 10000;
+  const pips = slPips > 0 ? slPips : 100;
+  const lev = leverage > 0 ? leverage : 100;
+  const riskUsd = eq * (riskPercent / 100);
+  const rawLot = riskUsd / (pips * 10); // XAUUSD: 1.00 lot = $10 per pip ($100 per $1)
+  const maxMarginLot = calculateMarginUsedLot(eq, lev, maxMarginPercent);
+  let lot = Math.floor(rawLot * 100) / 100;
+  if (lot > maxMarginLot) lot = maxMarginLot;
   if (lot < 0.01) lot = 0.01;
   if (lot > 50.0) lot = 50.0;
   return Number(lot.toFixed(2));

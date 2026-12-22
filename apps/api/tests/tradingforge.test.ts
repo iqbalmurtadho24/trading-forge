@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getDb, hashApiKey, type SqliteDB } from '../src/db/index.js';
 import { buildServer } from '../src/server.js';
 import {
+  calculateFixedRiskLot,
   calculateMarginUsedLot,
   computeFullAnalytics,
   detectSnrLevels,
@@ -56,6 +57,15 @@ describe('TradingForge v4 — Paten Rules & Strategy Engine', () => {
     expect(calculateMarginUsedLot(10, 100)).toBe(0.01);
     // huge equity clamps to 50.0
     expect(calculateMarginUsedLot(99999999, 500)).toBe(50.0);
+
+    // 1B-Plus B-MAX Tiered Fixed-Risk per SL (3.0% Std / 4.5% A+, capped by 15% margin)
+    // Equity $10,000, SL 100p ($10/pip/lot -> $1,000/lot): 3.0% = $300 -> 0.30 lot; 4.5% = $450 -> 0.45 lot
+    expect(calculateFixedRiskLot(10000, 100, 3.0, 100, 15.0)).toBe(0.3);
+    expect(calculateFixedRiskLot(10000, 100, 4.5, 100, 15.0)).toBe(0.45);
+    // Tight SL 10p -> rawLot = $300 / $100 = 3.00 lot, capped by 15% margin at 1:100 = 1.50 lot
+    expect(calculateFixedRiskLot(10000, 10, 3.0, 100, 15.0)).toBe(1.5);
+    // Wide SL 500p -> $300 / $5,000 = 0.06 lot (protects against DD shock!)
+    expect(calculateFixedRiskLot(10000, 500, 3.0, 100, 15.0)).toBe(0.06);
   });
 
   it('applies all 3 permanent Outcome-Blind Filters accurately', () => {
@@ -313,11 +323,11 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     });
     expect(sigRes.statusCode).toBe(201);
 
-    // Duplicate same-direction BUY_LIMIT MUST be rejected (409 Conflict) — only 1 BUY + 1 SELL allowed!
+    // Same-price duplicate BUY_LIMIT (within $3.00 of 3610) MUST be rejected (409 Conflict)!
     const dupBuyRes = await app.inject({
       method: 'POST',
       url: `/api/v1/accounts/${mt5Id}/signals`,
-      payload: { orderType: 'BUY_LIMIT', entryPrice: 3605, stopLoss: 3595, takeProfit: 3620, lot: 2.0, signalTime: validUtcTs },
+      payload: { orderType: 'BUY_LIMIT', entryPrice: 3611, stopLoss: 3601, takeProfit: 3626, lot: 2.0, signalTime: validUtcTs },
     });
     expect(dupBuyRes.statusCode).toBe(409);
 
@@ -577,10 +587,13 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     };
 
     const sliceClosed = candles.slice(0, closedIdx + 1);
+    const beEma480Arr = computeEma200Series(sliceClosed, 480);
     const beEma200Arr = computeEma200Series(sliceClosed, 200);
     const beEma50Arr = computeEma200Series(sliceClosed, 50);
     const beEma20Arr = computeEma200Series(sliceClosed, 20);
     const beRsiArr = computeRsi14Series(sliceClosed, 14);
+    const beEma480 = beEma480Arr[closedIdx];
+    const beEma480Prev24 = beEma480Arr[Math.max(0, closedIdx - 24)];
     const beEma = beEma200Arr[closedIdx];
     const beEma200Prev24 = beEma200Arr[closedIdx - 24];
     const beEma50 = beEma50Arr[closedIdx];
@@ -590,10 +603,13 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     const beAtr = computeAtr14Series(sliceClosed)[closedIdx];
     const beAdr = computeAdr14Series(sliceClosed)[closedIdx];
 
+    const feEma480Arr = TF.computeEma200Series(sliceClosed, 480);
     const feEma200Arr = TF.computeEma200Series(sliceClosed, 200);
     const feEma50Arr = TF.computeEma200Series(sliceClosed, 50);
     const feEma20Arr = TF.computeEma200Series(sliceClosed, 20);
     const feRsiArr = TF.computeRsi14Series(sliceClosed, 14);
+    const feEma480 = feEma480Arr[closedIdx];
+    const feEma480Prev24 = feEma480Arr[Math.max(0, closedIdx - 24)];
     const feEma = feEma200Arr[closedIdx];
     const feEma200Prev24 = feEma200Arr[closedIdx - 24];
     const feEma50 = feEma50Arr[closedIdx];
@@ -603,6 +619,7 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     const feAtr = TF.computeAtr14Series(sliceClosed)[closedIdx];
     const feAdr = TF.computeAdr14Series(sliceClosed)[closedIdx];
 
+    expect(beEma480).toBeCloseTo(feEma480, 8);
     expect(beEma).toBeCloseTo(feEma, 8);
     expect(beEma50).toBeCloseTo(feEma50, 8);
     expect(beEma20).toBeCloseTo(feEma20, 8);
@@ -618,6 +635,8 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       candles: sliceClosed,
       closedIdx,
       snrLevels: beSnr,
+      ema480Val: beEma480,
+      ema480Prev24: beEma480Prev24,
       ema200Val: beEma,
       ema200Prev24: beEma200Prev24,
       ema50Val: beEma50,
@@ -635,6 +654,8 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       candle: sliceClosed[closedIdx],
       prevCandle: sliceClosed[closedIdx - 1],
       snrLevels: feSnr,
+      ema480Val: feEma480,
+      ema480Prev24: feEma480Prev24,
       ema200Val: feEma,
       ema200Prev24: feEma200Prev24,
       ema50Val: feEma50,
@@ -656,10 +677,56 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     expect(beSignals[0].takeProfit).toBe(feSignals[0].takeProfit);
     expect(beSignals[0].riskPips).toBe(feSignals[0].riskPips);
     expect(beSignals[0].rewardPips).toBe(feSignals[0].rewardPips);
+    expect(beSignals[0].setupGrade).toBe(feSignals[0].setupGrade);
+    expect(beSignals[0].riskPercent).toBe(feSignals[0].riskPercent);
+    expect([3.0, 4.5]).toContain(beSignals[0].riskPercent);
     expect(beSignals[0].rrRatio).toBeGreaterThanOrEqual(1.0);
     expect(beSignals[0].rrRatio).toBeLessThanOrEqual(PATEN_RULES.maxDynamicRR + 0.02);
     expect(beSignals[0].riskPips).toBeLessThanOrEqual(500);
     expect(beSignals[0].rewardPips).toBeLessThanOrEqual(500);
+
+    // Verify 1B-Plus B-MAX allows 2nd BUY at distinct SNR price (> 0.35 ADR away), but blocks same-price duplicate!
+    const beSamePriceDup = evaluateOpsiE3OnClosedCandle({
+      candles: sliceClosed,
+      closedIdx,
+      snrLevels: beSnr,
+      ema480Val: beEma480,
+      ema480Prev24: beEma480Prev24,
+      ema200Val: beEma,
+      ema200Prev24: beEma200Prev24,
+      ema50Val: beEma50,
+      ema50Prev12: beEma50Prev12,
+      ema20Val: beEma20,
+      rsi14Val: beRsi,
+      atr14Val: beAtr,
+      adr14Val: beAdr,
+      hasBuy: false,
+      hasSell: false,
+      activeOrders: [{ type: 'BUY', entryPrice: beSignals[0].entryPrice }],
+      recentSl: [],
+    });
+    expect(beSamePriceDup).toHaveLength(0);
+
+    const beDistinct2nd = evaluateOpsiE3OnClosedCandle({
+      candles: sliceClosed,
+      closedIdx,
+      snrLevels: beSnr,
+      ema480Val: beEma480,
+      ema480Prev24: beEma480Prev24,
+      ema200Val: beEma,
+      ema200Prev24: beEma200Prev24,
+      ema50Val: beEma50,
+      ema50Prev12: beEma50Prev12,
+      ema20Val: beEma20,
+      rsi14Val: beRsi,
+      atr14Val: beAtr,
+      adr14Val: beAdr,
+      hasBuy: false,
+      hasSell: false,
+      activeOrders: [{ type: 'BUY', entryPrice: beSignals[0].entryPrice - 25.0 }],
+      recentSl: [],
+    });
+    expect(beDistinct2nd).toHaveLength(1);
 
     // Verify Friday UTC (day === 5) is blocked in BOTH backend & frontend (Opsi F6-B)!
     const fridayTs = Math.floor(Date.UTC(2026, 4, 15, 8, 0, 0) / 1000);

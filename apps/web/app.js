@@ -879,7 +879,7 @@ async function renderChartPage(stage, acc) {
                 <input id="ord-entry" type="number" step="0.01" required value="${defEntry.toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none focus:border-amber-500">
               </div>
               <div>
-                <label class="block text-[11px] tf-text-muted mb-1">Lot (Margin 3%)</label>
+                <label class="block text-[11px] tf-text-muted mb-1">Lot (Risk 3% / A+ 4.5%)</label>
                 <input id="ord-lot" type="number" step="0.01" min="0.01" max="50" required value="${Number(acc.recommendedLot || 0.3).toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none focus:border-amber-500">
               </div>
             </div>
@@ -901,11 +901,11 @@ async function renderChartPage(stage, acc) {
 
         <div class="p-3 rounded-xl tf-surface-2 text-[11px] space-y-1.5">
           <div class="flex justify-between"><span class="tf-text-muted">Equity ${esc(acc.platform)} Terbaru</span><span id="ord-live-equity" class="font-mono-num font-bold text-slate-100">${fmtUsd(acc.equity || acc.balance)} (1:${acc.leverage || 100})</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Margin Used 3% → Lot</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">${fmtUsd((acc.equity || acc.balance || 0) * 0.03)} → ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Tiered Risk (Std / A+)</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">3.0% (${fmtUsd((acc.equity || acc.balance || 0) * 0.03)}) / A+ 4.5% (${fmtUsd((acc.equity || acc.balance || 0) * 0.045)})</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Support S1 Terdekat</span><span class="font-mono-num font-bold text-emerald-400">${nearestSup ? nearestSup.price.toFixed(2) : '-'}</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Resistance R1 Terdekat</span><span class="font-mono-num font-bold text-rose-400">${nearestRes ? nearestRes.price.toFixed(2) : '-'}</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (Uji Coba)</span><span class="font-bold text-sky-400">SNR 700 • EMA 20/50+Slope • RSI • Close ≥65% • <span class="text-amber-400">EMA200 OFF</span></span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">SL / TP &amp; Daily Range</span><span class="font-bold text-emerald-400">SNR + 1.0 ADR14 • RR 1:1–1:3 (Max $50 / 500p)</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (1B-Plus B-MAX)</span><span class="font-bold text-sky-400">SNR 700 • EMA 20/50/200+Slope • Daily EMA480 • RSI • ≥65%</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Kuota &amp; SL/TP Dinamis</span><span class="font-bold text-emerald-400">Maks 2/Arah (SNR Beda) • 1.0 ADR14 • RR 1:1–1:3 (Max $50)</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Filter Waktu &amp; Cooldown</span><span class="font-bold text-amber-400">Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Sinkron Live = Backtest</span><span class="font-bold text-amber-400">100% Identik (Candle H1 Tutup • C+1)</span></div>
         </div>
@@ -1660,8 +1660,8 @@ function renderBtHudInner() {
       <div class="font-mono-num font-bold text-sm ${netUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtUsd(eq.equity)}</div>
     </div>
     <div>
-      <div class="tf-text-muted text-[10px]">Lot Margin Used 3% (1:${eq.lev})</div>
-      <div class="font-mono-num font-bold text-sm text-amber-400">${eq.lot.toFixed(2)} Lot <span class="text-[10px] tf-text-muted">(${fmtUsd(eq.marginUsed)})</span></div>
+      <div class="tf-text-muted text-[10px]">Risk Sizing (1B-Plus B-MAX)</div>
+      <div class="font-mono-num font-bold text-sm text-amber-400">3.0% / A+ 4.5% <span class="text-[10px] tf-text-muted">(Cap 15% Mg)</span></div>
     </div>
     <div><div class="tf-text-muted text-[10px]">Pending / Running</div><div class="font-mono-num font-bold text-sm"><span class="text-amber-400">${pending}</span> / <span class="text-sky-400">${running}</span></div></div>
     <div><div class="tf-text-muted text-[10px]">TP / SL / Cancel 24J</div><div class="font-mono-num font-bold text-sm"><span class="text-emerald-400">${tp}</span> / <span class="text-rose-400">${sl}</span> / <span class="text-purple-400">${cancel}</span></div></div>
@@ -1784,12 +1784,15 @@ function renderBtOrdersLogInner() {
       pipsCell = '<span class="tf-text-muted">0p</span>';
       pnlCell = '<span class="tf-text-muted">$0.00</span>';
     }
+    const gradeBadge = o.setupGrade === 'A+'
+      ? '<span class="ml-1 px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 font-sans font-extrabold text-[9px]">A+ 4.5%</span>'
+      : '<span class="ml-1 px-1 py-0.5 rounded bg-sky-500/15 text-sky-300 font-sans font-bold text-[9px]">3.0%</span>';
     return `<tr class="hover:bg-[var(--surface-2)]/50 ${alreadySaved ? 'opacity-70' : ''}">
       <td class="py-1.5 pr-2 tf-text-muted">${o.no}</td>
       <td class="py-1.5 pr-2 whitespace-nowrap">${dt}</td>
       <td class="py-1.5 pr-2 whitespace-nowrap">${badge} ${syncBadge}</td>
       <td class="py-1.5 pr-2 font-bold ${o.type === 'BUY' ? 'text-emerald-400' : 'text-rose-400'}">${o.type}</td>
-      <td class="py-1.5 pr-2 text-amber-400 font-bold">${Number(o.lot || 0.01).toFixed(2)}</td>
+      <td class="py-1.5 pr-2 text-amber-400 font-bold whitespace-nowrap">${Number(o.lot || 0.01).toFixed(2)}${gradeBadge}</td>
       <td class="py-1.5 pr-2">${Number(o.entryPrice).toFixed(2)}</td>
       <td class="py-1.5 pr-2 text-rose-400">${Number(o.stopLoss).toFixed(2)}</td>
       <td class="py-1.5 pr-2 text-emerald-400">${Number(o.takeProfit).toFixed(2)}</td>
@@ -1807,7 +1810,7 @@ function renderBtOrdersLogInner() {
         <th class="py-1.5 pr-2">Waktu</th>
         <th class="py-1.5 pr-2">Status &amp; Sinkron</th>
         <th class="py-1.5 pr-2">Arah</th>
-        <th class="py-1.5 pr-2">Lot 3%</th>
+        <th class="py-1.5 pr-2">Lot / Risk</th>
         <th class="py-1.5 pr-2">Entry</th>
         <th class="py-1.5 pr-2">SL</th>
         <th class="py-1.5 pr-2">TP</th>
@@ -1947,9 +1950,11 @@ function stepBacktestEngine(allCandles, endIdx) {
     S.btActiveOrders = nextActive;
   }
 
-  // 2. Cek kuota arah, Jumat & jendela News Overlap SEBELUM menghitung SNR (hemat CPU pada 130k bar!)
-  const hasBuy = S.btActiveOrders.some((o) => o.type === 'BUY');
-  const hasSell = S.btActiveOrders.some((o) => o.type === 'SELL');
+  // 2. Cek kuota 1B-Plus B-MAX (maks 2/arah, total maks 3), Jumat & News Overlap SEBELUM menghitung SNR (hemat CPU pada 130k bar!)
+  const buyCount = S.btActiveOrders.filter((o) => o.type === 'BUY').length;
+  const sellCount = S.btActiveOrders.filter((o) => o.type === 'SELL').length;
+  const hasBuy = buyCount >= 2;
+  const hasSell = sellCount >= 2;
   let activeCount = S.btActiveOrders.length;
   const isFinalBar = endIdx >= allCandles.length;
   const dt = new Date(Number(candle.time) * 1000);
@@ -1957,15 +1962,17 @@ function stepBacktestEngine(allCandles, endIdx) {
   const utcDay = dt.getUTCDay();
   const blockedTime = (utcHour >= 12 && utcHour <= 15) || utcDay === 5;
 
-  if ((activeCount >= 2 || blockedTime) && !isFinalBar) return;
+  if ((activeCount >= 3 || (hasBuy && hasSell) || blockedTime) && !isFinalBar) return;
 
-  // 3. Hitung SNR dinamis + EMA200/50/20 + RSI14 + ATR14 + ADR14 via precomputed tracker
+  // 3. Hitung SNR dinamis + EMA480/200/50/20 + RSI14 + ATR14 + ADR14 via precomputed tracker
   const tracker = ensureSnrTracker(allCandles);
   const dynamicSnr = tracker ? tracker.getLevelsAt(endIdx) : window.TFEngine.calculateSNRLevels(allCandles.slice(0, endIdx));
   S.btDynamicSnr = dynamicSnr;
 
-  if (activeCount >= 2 || blockedTime || dynamicSnr.length === 0) return;
+  if (activeCount >= 3 || (hasBuy && hasSell) || blockedTime || dynamicSnr.length === 0) return;
 
+  const ema480Val = tracker ? tracker.getEma480At(endIdx) : Number(candle.close);
+  const ema480Prev24 = tracker ? tracker.getEma480Prev24At(endIdx) : Number(candle.close);
   const ema200Val = tracker ? tracker.getEma200At(endIdx) : Number(candle.close);
   const ema200Prev24 = tracker ? tracker.getEma200Prev24At(endIdx) : Number(candle.close);
   const ema50Val = tracker ? tracker.getEma50At(endIdx) : Number(candle.close);
@@ -1975,11 +1982,13 @@ function stepBacktestEngine(allCandles, endIdx) {
   const atr14Val = tracker ? tracker.getAtr14At(endIdx) : 2.5;
   const adr14Val = tracker ? tracker.getAdr14At(endIdx) : 15.0;
 
-  // 4. Evaluasi Sinyal Opsi F6-B (100% identik dengan backend Live Auto-Entry!)
+  // 4. Evaluasi Sinyal 1B-Plus B-MAX (100% identik bit-for-bit dengan backend Live Auto-Entry!)
   const setups = window.TFEngine.evaluateOpsiE3OnClosedCandle({
     candle,
     prevCandle,
     snrLevels: dynamicSnr,
+    ema480Val,
+    ema480Prev24,
     ema200Val,
     ema200Prev24,
     ema50Val,
@@ -1990,6 +1999,7 @@ function stepBacktestEngine(allCandles, endIdx) {
     adr14Val,
     hasBuy,
     hasSell,
+    activeOrders: S.btActiveOrders,
     recentSl: S.btRecentSl,
   });
 
@@ -1998,7 +2008,14 @@ function stepBacktestEngine(allCandles, endIdx) {
 
   for (let i = 0; i < setups.length; i++) {
     const st = setups[i];
-    if (S.btActiveOrders.length >= 2) break;
+    if (S.btActiveOrders.length >= 3) break;
+    const dynLot = window.TFEngine.calculateFixedRiskLot(
+      curEq.equity,
+      st.riskPips,
+      st.riskPercent || 3.0,
+      curEq.lev,
+      15.0
+    );
     const ord = {
       _idx: S.btOrders.length,
       id: `bt_${S.btSeq}_${candle.time}`,
@@ -2006,13 +2023,15 @@ function stepBacktestEngine(allCandles, endIdx) {
       type: st.type,
       executionType: 'LIMIT',
       status: 'PENDING',
-      lot: curEq.lot,
+      lot: dynLot,
+      setupGrade: st.setupGrade || 'STD',
+      riskPercent: st.riskPercent || 3.0,
       entryPrice: st.entryPrice,
       stopLoss: st.stopLoss,
       takeProfit: st.takeProfit,
       entryTime: candle.time,
       snrLevelName: st.snrLevelName,
-      patternLabel: st.patternLabel,
+      patternLabel: `${st.patternLabel}${st.setupGrade === 'A+' ? ' [A+ 4.5%]' : ' [3.0%]'}`,
       sessionName: st.sessionName,
       riskPips: st.riskPips,
       rewardPips: st.rewardPips,
@@ -2940,7 +2959,7 @@ async function renderStatistikPage(stage, acc) {
           <i class="bi bi-lock-fill text-amber-400"></i>
           <span>Dashboard Statistik Lengkap (${esc(acc.platform)} #${esc(acc.login)})</span>
         </div>
-        <div class="tf-text-muted">Rule Paten F6-B Varian 3 (100% Sinkron Live = Backtest = Smart Recovery): LIMIT ONLY • H1 • SNR 700 Bar • EMA 20/50/200 + Slope • RSI(14) 55–78 / 22–45 • Strong Close ≥65% • SL/TP Dinamis 1.0 ADR-14 (RR 1:1–1:3, Max $50/500p) • Exp 24J • Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J • Margin Used 3% (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
+        <div class="tf-text-muted">Rule Paten <strong>1B-Plus B-MAX</strong> (100% Sinkron Live = Backtest = Smart Recovery): LIMIT ONLY • H1 • SNR 700 Bar • EMA 20/50/200 + Slope + Daily EMA480 • RSI(14) 55–78 / 22–45 • Strong Close ≥65% • Maks 2/Arah (SNR Beda ≥0.35 ADR) • SL/TP Dinamis 1.0 ADR-14 (RR 1:1–1:3, Max $50/500p) • Exp 24J • Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J • <strong>Tiered Fixed Risk 3.0% / Grade A+ 4.5%</strong> • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="openPage('sop')" class="px-3 py-1.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Aturan Baku →</button>
@@ -2983,7 +3002,7 @@ async function renderStatistikPage(stage, acc) {
       <div class="tf-surface rounded-2xl p-4 space-y-1 border-emerald-500/25">
         <div class="text-[11px] tf-text-muted font-semibold">Total Profit ($)</div>
         <div class="font-mono-num font-bold text-xl ${(k.netPnlUsd || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtUsd(k.netPnlUsd || 0, true)}</div>
-        <div class="text-[11px] font-mono-num font-bold ${(k.totalProfitPercent || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pctStr(k.totalProfitPercent)} dari Equity ${fmtUsd(equityBase)} (Margin Used 3%)</div>
+        <div class="text-[11px] font-mono-num font-bold ${(k.totalProfitPercent || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pctStr(k.totalProfitPercent)} dari Equity ${fmtUsd(equityBase)} (Tiered Risk 3% / A+ 4.5%)</div>
       </div>
       <div class="tf-surface rounded-2xl p-4 space-y-1">
         <div class="text-[11px] tf-text-muted font-semibold">Avg. Profit / Trade</div>
@@ -3326,30 +3345,30 @@ function renderSopPage(stage) {
     <div class="tf-surface rounded-2xl p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — SOP Paten F6-B (Momentum SNR + Daily Range • 100% Live = Backtest)</h2>
-          <p class="text-xs tf-text-muted mt-0.5">Seluruh parameter terkunci permanen &amp; otomatis beradaptasi terhadap garis SNR serta Daily Range (ADR 14 hari) tiap era — dijalankan identik bit-for-bit pada Visual Backtest H1 maupun Auto-Entry Live MT4/MT5.</p>
+          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — SOP Paten 1B-Plus B-MAX (Agresif Terukur • 100% Live = Backtest)</h2>
+          <p class="text-xs tf-text-muted mt-0.5">Seluruh parameter terkunci permanen &amp; otomatis beradaptasi terhadap garis SNR serta Daily Range (ADR 14 hari) tiap era — dijalankan identik bit-for-bit pada Visual Backtest H1, Smart Recovery, maupun Auto-Entry Live MT4/MT5.</p>
         </div>
-        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>SOP Paten F6-B</span>
+        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>SOP 1B-Plus B-MAX</span>
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Pair, TF &amp; Lookback SNR</div><div class="font-heading font-bold text-sm mt-1">XAUUSD • H1 • SNR 700 Bar</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 1 BUY &amp; 1 SELL)</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Alignment Tren &amp; Momentum</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50 + Slope • RSI(14) • <span class="text-amber-400">EMA200 OFF</span></div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota Aktif</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 2/Arah SNR Beda • Total 3)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfluensi Tren &amp; Makro</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50/200 + Slope • Daily EMA 480 • RSI(14)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfirmasi Candle di SNR</div><div class="font-heading font-bold text-sm mt-1 text-cyan-400">Candle Searah • Strong Close ≥ 65%</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL &amp; TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">SNR + 1.0 ADR14 • RR 1:1–1:3 (Max $50)</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Eksekusi &amp; Proteksi Risiko</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Fixed TP/SL • Cooldown 48J • Margin 3%</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Tiered Fixed-Risk Sizing</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Std 3.0% / Grade A+ 4.5% (Cap Mg 15%)</div></div>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2 border border-sky-500/25">
-          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry SOP F6-B Varian 3 (100% Real Live = Backtest = Smart Recovery)</div>
+          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry SOP 1B-Plus B-MAX (100% Real Live = Backtest = Smart Recovery)</div>
           <ul class="space-y-1.5 tf-text-muted list-disc pl-4">
-            <li><strong class="text-slate-200">EMA 20/50 &amp; Slope Searah <span class="text-amber-400">(Filter EMA 200 Sementara OFF — Uji Coba)</span>:</strong> <span class="text-emerald-400">BUY LIMIT</span> wajib <strong>Close &gt; EMA 20 &amp; EMA 50</strong> dengan kemiringan naik (<em>EMA50 &gt; 12 bar lalu</em>). <span class="text-rose-400">SELL LIMIT</span> kebalikannya.</li>
-            <li><strong class="text-slate-200">RSI(14) Momentum Searah:</strong> <span class="text-emerald-400">BUY</span> saat <strong>RSI 55–78</strong>; <span class="text-rose-400">SELL</span> saat <strong>RSI 22–45</strong> agar hanya masuk saat dorongan harga benar-benar kuat searah tren (menghindari pasar datar &amp; jenuh ekstrem).</li>
-            <li><strong class="text-slate-200">Candle Searah + Strong Close ≥ 65% di SNR 700 Bar:</strong> Candle konfirmasi H1 wajib searah order (Bullish untuk BUY / Bearish untuk SELL), ditutup kuat di <strong>≥ 65%</strong> rentang candle, dan menyentuh level SNR dengan Rejection / Pin Bar / Engulfing / RBS-SBR Retest.</li>
-            <li><strong class="text-slate-200">SL &amp; TP Dinamis SNR + Daily Range (1.0 ADR-14):</strong> RR <strong>tidak flat</strong> (dinamis <strong>1:1.00 s/d 1:3.00</strong> mengikuti jarak garis SNR lawan hingga <strong>1.0× ADR 14 hari</strong> tiap era), dengan plafon mutlak TP &amp; SL <strong>≤ $50.00 (500 pips / 50 poin)</strong>.</li>
-            <li><strong class="text-slate-200">Lot Margin Used 3% &amp; Tanpa Intervensi Running:</strong> Ukuran lot otomatis dihitung dari <strong>Margin Used 3%</strong> (berlaku seragam di Live, Visual Backtest, dan Smart Recovery); tahan re-entry 48 jam di zona SNR yang baru kena SL; begitu order aktif (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
+            <li><strong class="text-slate-200">Triple EMA (20/50/200) + Slope + Daily Macro EMA 480:</strong> <span class="text-emerald-400">BUY LIMIT</span> wajib <strong>Close &gt; EMA 20, 50, 200, &amp; EMA 480</strong> dengan kemiringan naik (<em>EMA50 &gt; 12 bar lalu</em> &amp; <em>EMA200 &gt; 24 bar lalu</em>). <span class="text-rose-400">SELL LIMIT</span> kebalikannya.</li>
+            <li><strong class="text-slate-200">RSI(14) Momentum &amp; Strong Close ≥ 65% di SNR 700 Bar:</strong> BUY saat <strong>RSI 55–78</strong>; SELL saat <strong>RSI 22–45</strong>. Candle konfirmasi H1 wajib searah tren, ditutup kuat <strong>≥ 65%</strong> rentang candle, dan menyentuh SNR dengan Rejection / Pin Bar / Engulfing / RBS-SBR Retest.</li>
+            <li><strong class="text-slate-200">Maks 2 Posisi Searah di Level SNR Berbeda (Total Maks 3):</strong> Sistem boleh menambah posisi ke-2 searah tren jika muncul setup 1B valid baru pada level SNR berbeda (jarak minimal <strong>max($3, 0,35 × ADR-14)</strong> — anti duplikat di harga sama).</li>
+            <li><strong class="text-slate-200">SL &amp; TP Dinamis SNR + Daily Range (1.0 ADR-14):</strong> RR <strong>tidak flat</strong> (dinamis <strong>1:1.00 s/d 1:3.00</strong> mengikuti garis SNR lawan hingga <strong>1.0× ADR 14 hari</strong>), dengan plafon mutlak TP &amp; SL <strong>≤ $50.00 (500 pips / 50 poin)</strong>.</li>
+            <li><strong class="text-slate-200">Smart Tiered Fixed-Risk per SL &amp; Tanpa Intervensi Running:</strong> Risiko per SL dikunci <strong>3,0%</strong> untuk setup Standar dan otomatis naik ke <strong>4,5%</strong> untuk <strong>Grade A+</strong> (Level Flip <em>SBR/RBS</em> <strong>atau</strong> <em>Full EMA Stack 20/50/200/480 + Slope</em> dengan <em>R:R ≥ 1:1,5</em>), dengan plafon margin aman maks <strong>15%</strong>. Begitu order aktif (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
           </ul>
         </div>
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2">

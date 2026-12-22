@@ -11,6 +11,7 @@ import {
 } from '../db/index.js';
 import { ALL_NOTIFICATION_EVENTS, PATEN_RULES, type NotificationEventType } from '../config/patenRules.js';
 import {
+  calculateFixedRiskLot,
   calculateMarginUsedLot,
   classifyBrokerPositions,
   computeFullAnalytics,
@@ -162,11 +163,14 @@ function makeTradeFingerprint(t: {
 function checkDirectionalSignalSlot(
   db: SqliteDB,
   acc: Record<string, any>,
-  orderType: string
+  orderType: string,
+  entryPrice = 0
 ): { allowed: boolean; direction: 'BUY' | 'SELL'; reason?: string } {
   const direction: 'BUY' | 'SELL' = String(orderType).toUpperCase().includes('SELL') ? 'SELL' : 'BUY';
   const now = Math.floor(Date.now() / 1000);
   const magic = Number(acc.magic_number || PATEN_RULES.defaultMagicNumber);
+  const maxSameDir = PATEN_RULES.maxSameDirPositions;
+  const maxTotal = PATEN_RULES.maxTotalActivePositions;
 
   // 1. Cek sinyal QUEUED/SENT aktif di antrean
   const activeSignals = db
@@ -180,13 +184,16 @@ function checkDirectionalSignalSlot(
   let buyCount = 0;
   let sellCount = 0;
   let sameDirDetail = '';
+  const sameDirPrices: number[] = [];
 
   for (const s of activeSignals) {
     const d = String(s.order_type || '').toUpperCase().includes('SELL') ? 'SELL' : 'BUY';
+    const px = Number(s.entry_price || 0);
     if (d === 'BUY') buyCount++;
     else sellCount++;
-    if (d === direction && !sameDirDetail) {
-      sameDirDetail = `sinyal ${s.order_type} @ ${Number(s.entry_price || 0).toFixed(2)} (antrean)`;
+    if (d === direction) {
+      if (px > 0) sameDirPrices.push(px);
+      if (!sameDirDetail) sameDirDetail = `sinyal ${s.order_type} @ ${px.toFixed(2)} (antrean)`;
     }
   }
 
@@ -201,10 +208,12 @@ function checkDirectionalSignalSlot(
     const p = rawPos as Record<string, any>;
     if (p.source !== 'TRADINGFORGE') continue;
     const d = String(p.type || '').toUpperCase().includes('SELL') ? 'SELL' : 'BUY';
+    const px = Number(p.openPrice || p.price_open || 0);
     if (d === 'BUY') buyCount++;
     else sellCount++;
-    if (d === direction && !sameDirDetail) {
-      sameDirDetail = `posisi ${p.type} #${p.ticket} @ ${Number(p.openPrice || p.price_open || 0).toFixed(2)}`;
+    if (d === direction) {
+      if (px > 0) sameDirPrices.push(px);
+      if (!sameDirDetail) sameDirDetail = `posisi ${p.type} #${p.ticket} @ ${px.toFixed(2)}`;
     }
   }
 
@@ -213,32 +222,41 @@ function checkDirectionalSignalSlot(
     const oMagic = Number(o.magic ?? o.magicNumber ?? 0);
     if (oMagic !== 0 && oMagic !== magic) continue;
     const d = String(o.type || o.orderType || '').toUpperCase().includes('SELL') ? 'SELL' : 'BUY';
+    const px = Number(o.openPrice || o.price || 0);
     if (d === 'BUY') buyCount++;
     else sellCount++;
-    if (d === direction && !sameDirDetail) {
-      sameDirDetail = `pending ${String(o.type || o.orderType)} @ ${Number(o.openPrice || o.price || 0).toFixed(2)}`;
+    if (d === direction) {
+      if (px > 0) sameDirPrices.push(px);
+      if (!sameDirDetail) sameDirDetail = `pending ${String(o.type || o.orderType)} @ ${px.toFixed(2)}`;
     }
   }
 
-  if (direction === 'BUY' && buyCount >= 1) {
+  if (entryPrice > 0 && sameDirPrices.some((px) => Math.abs(px - entryPrice) <= 3.0)) {
     return {
       allowed: false,
       direction,
-      reason: `Ditolak: Sudah ada ${sameDirDetail || 'posisi/sinyal BUY aktif'}. Aturan paten maksimal 1 BUY & 1 SELL (maks 2 posisi dengan arah berbeda).`,
+      reason: `Ditolak (Anti-Duplikat): Sudah ada ${sameDirDetail || `posisi/sinyal ${direction} di zona harga sama`}. Posisi ke-2 searah wajib di level SNR berbeda (jarak > $3.00).`,
     };
   }
-  if (direction === 'SELL' && sellCount >= 1) {
+  if (direction === 'BUY' && buyCount >= maxSameDir) {
     return {
       allowed: false,
       direction,
-      reason: `Ditolak: Sudah ada ${sameDirDetail || 'posisi/sinyal SELL aktif'}. Aturan paten maksimal 1 BUY & 1 SELL (maks 2 posisi dengan arah berbeda).`,
+      reason: `Ditolak: Kuota maksimal ${maxSameDir} posisi/sinyal BUY (1B-Plus B-MAX) sudah terisi.`,
     };
   }
-  if (buyCount + sellCount >= 2) {
+  if (direction === 'SELL' && sellCount >= maxSameDir) {
     return {
       allowed: false,
       direction,
-      reason: 'Ditolak: Kuota maksimal 2 posisi/sinyal aktif (1 BUY + 1 SELL) sudah terisi.',
+      reason: `Ditolak: Kuota maksimal ${maxSameDir} posisi/sinyal SELL (1B-Plus B-MAX) sudah terisi.`,
+    };
+  }
+  if (buyCount + sellCount >= maxTotal) {
+    return {
+      allowed: false,
+      direction,
+      reason: `Ditolak: Kuota maksimal ${maxTotal} posisi/sinyal aktif total (1B-Plus B-MAX) sudah terisi.`,
     };
   }
 
@@ -1176,7 +1194,7 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
         });
       }
 
-      const slot = checkDirectionalSignalSlot(db, acc, orderType);
+      const slot = checkDirectionalSignalSlot(db, acc, orderType, Number(body.entryPrice || 0));
       if (!slot.allowed) {
         return reply.code(409).send({
           success: false,
@@ -1186,7 +1204,14 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
     }
 
     const expiresAt = action === 'ORDER_CREATE' ? now + PATEN_RULES.staleLimitHours * 3600 : now + 300;
-    const lot = Number(body.lot || calculateMarginUsedLot(Number(acc.equity || acc.balance || 10000), Number(acc.leverage || 100)));
+    const reqEntry = Number(body.entryPrice || 0);
+    const reqSl = Number(body.stopLoss || 0);
+    const slPipsManual = reqEntry > 0 && reqSl > 0 ? Math.round(Math.abs(reqEntry - reqSl) * 10) : 0;
+    const riskPctManual = Number(body.riskPercent || PATEN_RULES.standardRiskPercent);
+    const autoLotManual = slPipsManual > 0
+      ? calculateFixedRiskLot(Number(acc.equity || acc.balance || 10000), slPipsManual, riskPctManual, Number(acc.leverage || 100), PATEN_RULES.maxRiskMarginPercent)
+      : calculateMarginUsedLot(Number(acc.equity || acc.balance || 10000), Number(acc.leverage || 100));
+    const lot = Number(body.lot || autoLotManual);
 
     db.prepare(
       `INSERT INTO signals
@@ -1512,14 +1537,18 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
              WHERE account_id = ? AND id LIKE 'btcont_%' AND status = 'QUEUED' AND order_type = ?`
           ).run(now, accountId, orderType);
 
-          const slot = checkDirectionalSignalSlot(db, acc, orderType);
+          const slot = checkDirectionalSignalSlot(db, acc, orderType, Number(o.entryPrice || 0));
           if (!slot.allowed) {
             skippedDuplicateSignals++;
             continue;
           }
 
           const sigId = `btcont_${now}_${Math.random().toString(16).slice(2, 6)}`;
-          const liveLot = calculateMarginUsedLot(Number(acc.equity || acc.balance || 10000), Number(acc.leverage || 100));
+          const slPipsBt = Math.round(Math.abs(Number(o.entryPrice || 0) - Number(o.stopLoss || 0)) * 10);
+          const riskPctBt = Number(o.riskPercent || PATEN_RULES.standardRiskPercent);
+          const liveLot = slPipsBt > 0
+            ? calculateFixedRiskLot(Number(acc.equity || acc.balance || 10000), slPipsBt, riskPctBt, Number(acc.leverage || 100), PATEN_RULES.maxRiskMarginPercent)
+            : calculateMarginUsedLot(Number(acc.equity || acc.balance || 10000), Number(acc.leverage || 100));
           const sigExpiresAt = now + PATEN_RULES.staleLimitHours * 3600;
           insertSignal.run(
             sigId,
