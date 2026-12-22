@@ -39,16 +39,16 @@ export const PATEN_RULES = Object.freeze({
   maxSlDist: 50.0,               // $50.00 di XAUUSD (1 pip = $0.10)
   maxTpSlPips: 500,              // Plafon maksimal TP & SL = $50.00 (500 pips / 50 poin XAUUSD)
   maxTpSlDist: 50.0,             // $50.00 di XAUUSD
-  maxDynamicRR: 1.35,            // Rentang RR dinamis F6-B: 1:1.00 s/d 1:1.35 mengikuti SNR & Daily Range
-  tpAdrMult: 0.55,               // Plafon TP terhadap ADR-14
-  fallbackTpAdrMult: 0.42,       // Fallback TP terhadap ADR-14 saat tidak ada SNR lawan dalam rentang
+  maxDynamicRR: 3.0,             // Rentang RR dinamis F6-B Varian 3: 1:1.00 s/d 1:3.00 mengikuti SNR & Daily Range
+  tpAdrMult: 1.0,                // Plafon TP terhadap ADR-14 (Varian 3: 1.00 ADR)
+  fallbackTpAdrMult: 0.65,       // Fallback TP terhadap ADR-14 saat tidak ada SNR lawan dalam rentang
   skipPlacementHoursUtc: Object.freeze([12, 13, 14, 15]), // Jeda pasang limit 12:00-15:59 UTC (19:00-22:59 WIB)
   skipPlacementDaysUtc: Object.freeze([5]), // Skip pasang order baru hari Jumat UTC (risiko penutupan pekan)
-  strategyProfile: 'F6B_MOMENTUM_SNR_ADR' as const,
+  strategyProfile: 'F6B_V3_SNR700_RR13_ADR100' as const,
   noRunningTpSlIntervention: true, // Wajib Fixed TP/SL: DILARANG BE/trailing/geser TP-SL saat posisi sudah running!
   minRR: 1.0,
   maxRR: 3.0,
-  marginRiskPercent: 2.0,        // Teori Margin Used 2% (Video 10)
+  marginRiskPercent: 3.0,        // Teori Margin Used 3% (Lot otomatis mengikuti Equity & Leverage)
   autoCancelHours: 48,
   staleLimitHours: 24,
   defaultLotSize: 1.9,

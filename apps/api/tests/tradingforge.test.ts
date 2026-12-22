@@ -47,11 +47,11 @@ afterEach(() => {
 });
 
 describe('TradingForge v4 — Paten Rules & Strategy Engine', () => {
-  it('enforces exact Margin Used 2% lot sizing formula and [0.01, 50.0] clamp', () => {
-    // equity=10000, leverage=100 => floor(((10000 * 0.02 * 100)/100000)*100)/100 = 0.20
-    expect(calculateMarginUsedLot(10000, 100)).toBe(0.2);
-    // equity=100000, leverage=100 => 2.00
-    expect(calculateMarginUsedLot(100000, 100)).toBe(2.0);
+  it('enforces exact Margin Used 3% lot sizing formula and [0.01, 50.0] clamp', () => {
+    // equity=10000, leverage=100, 3% => floor(((10000 * 0.03 * 100)/100000)*100)/100 = 0.30
+    expect(calculateMarginUsedLot(10000, 100)).toBe(0.3);
+    // equity=100000, leverage=100, 3% => 3.00
+    expect(calculateMarginUsedLot(100000, 100)).toBe(3.0);
     // tiny equity clamps to 0.01
     expect(calculateMarginUsedLot(10, 100)).toBe(0.01);
     // huge equity clamps to 50.0

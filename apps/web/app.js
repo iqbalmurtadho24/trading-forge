@@ -809,7 +809,7 @@ async function renderChartPage(stage, acc) {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">
                 ${acc.isInternal ? `
-                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl tf-surface-2 border border-sky-500/40 text-xs" title="Ubah equity awal simulasi backtest Internal Chart (Lot otomatis ikut Margin Used 2%)">
+                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl tf-surface-2 border border-sky-500/40 text-xs" title="Ubah equity awal simulasi backtest Internal Chart (Lot otomatis ikut Margin Used 3%)">
                     <span class="tf-text-muted text-[11px] font-semibold">Equity Awal ($)</span>
                     <input id="bt-internal-equity-input" type="number" min="100" step="100" value="${Number(S.btStartEquity || 10000)}" onchange="btSetInternalStartEquity(this.value)" aria-label="Equity awal backtest internal" class="w-24 bg-transparent font-mono-num font-bold text-amber-400 outline-none text-right">
                   </label>
@@ -879,8 +879,8 @@ async function renderChartPage(stage, acc) {
                 <input id="ord-entry" type="number" step="0.01" required value="${defEntry.toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none focus:border-amber-500">
               </div>
               <div>
-                <label class="block text-[11px] tf-text-muted mb-1">Lot (Margin 2%)</label>
-                <input id="ord-lot" type="number" step="0.01" min="0.01" max="50" required value="${Number(acc.recommendedLot || 0.2).toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none focus:border-amber-500">
+                <label class="block text-[11px] tf-text-muted mb-1">Lot (Margin 3%)</label>
+                <input id="ord-lot" type="number" step="0.01" min="0.01" max="50" required value="${Number(acc.recommendedLot || 0.3).toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num font-bold outline-none focus:border-amber-500">
               </div>
             </div>
             <div class="grid grid-cols-2 gap-2">
@@ -889,7 +889,7 @@ async function renderChartPage(stage, acc) {
                 <input id="ord-sl" type="number" step="0.01" required value="${defSl.toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none focus:border-rose-500">
               </div>
               <div>
-                <label class="block text-[11px] tf-text-muted mb-1">Take Profit (Dinamis RR ≥ 1:1, Max $50)</label>
+                <label class="block text-[11px] tf-text-muted mb-1">Take Profit (Dinamis RR 1:1–1:3, Max $50)</label>
                 <input id="ord-tp" type="number" step="0.01" required value="${defTp.toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none focus:border-emerald-500">
               </div>
             </div>
@@ -901,11 +901,11 @@ async function renderChartPage(stage, acc) {
 
         <div class="p-3 rounded-xl tf-surface-2 text-[11px] space-y-1.5">
           <div class="flex justify-between"><span class="tf-text-muted">Equity ${esc(acc.platform)} Terbaru</span><span id="ord-live-equity" class="font-mono-num font-bold text-slate-100">${fmtUsd(acc.equity || acc.balance)} (1:${acc.leverage || 100})</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Margin Used 2% → Lot</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">${fmtUsd((acc.equity || acc.balance || 0) * 0.02)} → ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Margin Used 3% → Lot</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">${fmtUsd((acc.equity || acc.balance || 0) * 0.03)} → ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Support S1 Terdekat</span><span class="font-mono-num font-bold text-emerald-400">${nearestSup ? nearestSup.price.toFixed(2) : '-'}</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Resistance R1 Terdekat</span><span class="font-mono-num font-bold text-rose-400">${nearestRes ? nearestRes.price.toFixed(2) : '-'}</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (F6-B)</span><span class="font-bold text-sky-400">EMA 20/50/200 + Slope • RSI14 • Strong Close ≥65%</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">SL / TP &amp; Daily Range</span><span class="font-bold text-emerald-400">SNR + ADR14 • RR 1:1–1.35 (Max $50 / 500p)</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (F6-B V3)</span><span class="font-bold text-sky-400">SNR 700 • EMA 20/50/200+Slope • RSI • Close ≥65%</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">SL / TP &amp; Daily Range</span><span class="font-bold text-emerald-400">SNR + 1.0 ADR14 • RR 1:1–1:3 (Max $50 / 500p)</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Filter Waktu &amp; Cooldown</span><span class="font-bold text-amber-400">Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Sinkron Live = Backtest</span><span class="font-bold text-amber-400">100% Identik (Candle H1 Tutup • C+1)</span></div>
         </div>
@@ -1035,7 +1035,7 @@ function renderChartBottomBody(acc, execRes, candles) {
             <i class="bi ${extPositions.length > 0 ? 'bi-exclamation-triangle-fill' : 'bi-check-circle-fill'} mr-1"></i>
             ${extPositions.length} Posisi LUAR TF • ${tfPositions.length} Posisi PENOLONG TF ${S.recSyncedToChart ? '(Ditampilkan di Chart)' : ''}
           </span>
-          <span class="font-mono-num text-[11px] text-amber-400 font-bold">Equity ${esc(acc.platform)}: ${fmtUsd(acc.equity || acc.balance)} • Lot Penolong (Margin 2%): ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span>
+          <span class="font-mono-num text-[11px] text-amber-400 font-bold">Equity ${esc(acc.platform)}: ${fmtUsd(acc.equity || acc.balance)} • Lot Penolong (Margin 3%): ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span>
           <span class="font-mono-num tf-text-muted">Titik Open Terakhir: Bar #${lastOpenIdx} → Sekarang (Bar #${candles.length})</span>
         </div>
         ${positions.length === 0 ? `<div class="tf-text-muted">Tidak ada posisi floating aktif di broker. Mode akun saat ini: <strong>NORMAL</strong>.</div>` : `
@@ -1530,7 +1530,7 @@ function mountBrokerChart(candles, snrLevels, positions) {
   }
 }
 
-/* --- Visual Backtest Controls (Chart & Posisi) — Equity MT4/MT5 + Lot Margin Used 2% Dinamis O(1) --- */
+/* --- Visual Backtest Controls (Chart & Posisi) — Equity MT4/MT5 + Lot Margin Used 3% Dinamis O(1) --- */
 function getBtCurrentEquityAndLot() {
   const acc = activeAcc();
   const baseEq = Number(S.btStartEquity || acc?.equity || acc?.balance || 10000);
@@ -1540,8 +1540,8 @@ function getBtCurrentEquityAndLot() {
     .filter((o) => o.status === 'OPEN')
     .reduce((s, o) => s + Number(o.floatingPnl || 0), 0);
   const equity = Math.max(0, Number((baseEq + realized + floating).toFixed(2)));
-  const lot = window.TFEngine ? window.TFEngine.calculateMarginUsedLot(equity, lev, 2.0) : Number(acc?.recommendedLot || 0.2);
-  const marginUsed = Number((equity * 0.02).toFixed(2));
+  const lot = window.TFEngine ? window.TFEngine.calculateMarginUsedLot(equity, lev, 3.0) : Number(acc?.recommendedLot || 0.3);
+  const marginUsed = Number((equity * 0.03).toFixed(2));
   return { baseEq, equity, realized, floating, lev, lot, marginUsed };
 }
 
@@ -1597,7 +1597,7 @@ function renderBtHudInner() {
       <div class="font-mono-num font-bold text-sm ${netUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtUsd(eq.equity)}</div>
     </div>
     <div>
-      <div class="tf-text-muted text-[10px]">Lot Margin Used 2% (1:${eq.lev})</div>
+      <div class="tf-text-muted text-[10px]">Lot Margin Used 3% (1:${eq.lev})</div>
       <div class="font-mono-num font-bold text-sm text-amber-400">${eq.lot.toFixed(2)} Lot <span class="text-[10px] tf-text-muted">(${fmtUsd(eq.marginUsed)})</span></div>
     </div>
     <div><div class="tf-text-muted text-[10px]">Pending / Running</div><div class="font-mono-num font-bold text-sm"><span class="text-amber-400">${pending}</span> / <span class="text-sky-400">${running}</span></div></div>
@@ -1915,7 +1915,7 @@ window.btSetInternalStartEquity = function (val) {
     S.btSeq = 1;
     if (cs.length >= 25) stepBacktestEngine(cs, S.btIdx);
     renderCurrentPage();
-    toast(`Equity awal backtest diubah ke ${fmtUsd(num)} (Lot Margin Used 2% otomatis menyesuaikan).`);
+    toast(`Equity awal backtest diubah ke ${fmtUsd(num)} (Lot Margin Used 3% otomatis menyesuaikan).`);
   }
 };
 
@@ -2313,6 +2313,9 @@ window.startRecoveryBacktest = function () {
   S.recStartIdx = computeLastOpenBarIndex(candles, positions);
   S.recIdx = S.recStartIdx;
   S.btOrders = [];
+  S.btActiveOrders = [];
+  S.btRecentSl = [];
+  S.btRealizedPnl = 0;
   S.btSeq = 1;
   if (candles.length >= 25) {
     S.btSnrTracker = window.TFEngine ? window.TFEngine.createFastSnrTracker(candles) : null;
@@ -2350,6 +2353,9 @@ window.recBtReset = function () {
   const cs = S.chartData?.candles || [];
   S.recIdx = S.recStartIdx;
   S.btOrders = [];
+  S.btActiveOrders = [];
+  S.btRecentSl = [];
+  S.btRealizedPnl = 0;
   S.btSeq = 1;
   stepBacktestEngine(cs, S.recIdx);
   const visible = cs.slice(0, S.recIdx);
@@ -2737,7 +2743,7 @@ window.exportJournalCsv = function () {
   toast('CSV Jurnal berhasil diunduh!');
 };
 
-/* ==================== PAGE 3: DASHBOARD STATISTIK (LENGKAP — LOT OTOMATIS MARGIN USED 2%) ==================== */
+/* ==================== PAGE 3: DASHBOARD STATISTIK (LENGKAP — LOT OTOMATIS MARGIN USED 3%) ==================== */
 async function renderStatistikPage(stage, acc) {
   const st = await api(`/api/v1/accounts/${acc.id}/stats`);
   S.stats = st;
@@ -2759,14 +2765,14 @@ async function renderStatistikPage(stage, acc) {
   const pctStr = (v) => `${Number(v || 0) >= 0 ? '+' : ''}${Number(v || 0).toFixed(2)}%`;
 
   stage.innerHTML = `
-    <!-- Pita Rule Paten (Lot & Equity otomatis mengikuti Margin Used 2% akun MT4/MT5) -->
+    <!-- Pita Rule Paten (Lot & Equity otomatis mengikuti Margin Used 3% akun MT4/MT5) -->
     <div class="tf-surface rounded-2xl p-3.5 border-amber-500/40 bg-amber-500/5 flex flex-wrap items-center justify-between gap-3 text-xs">
       <div class="space-y-0.5">
         <div class="font-heading font-bold text-sm flex items-center gap-1.5">
           <i class="bi bi-lock-fill text-amber-400"></i>
           <span>Dashboard Statistik Lengkap (${esc(acc.platform)} #${esc(acc.login)})</span>
         </div>
-        <div class="tf-text-muted">Rule Paten F6-B (100% Sinkron Live = Backtest): LIMIT ONLY • H1 • SNR 700 Bar • EMA 20/50/200 + Slope • RSI(14) 55–78 / 22–45 • Candle Searah Strong Close ≥65% • SL/TP Dinamis ADR-14 (RR 1:1–1.35, Max $50/500p) • Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J • Margin Used 2% (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
+        <div class="tf-text-muted">Rule Paten F6-B Varian 3 (100% Sinkron Live = Backtest = Smart Recovery): LIMIT ONLY • H1 • SNR 700 Bar • EMA 20/50/200 + Slope • RSI(14) 55–78 / 22–45 • Strong Close ≥65% • SL/TP Dinamis 1.0 ADR-14 (RR 1:1–1:3, Max $50/500p) • Exp 24J • Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J • Margin Used 3% (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="openPage('sop')" class="px-3 py-1.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Aturan Baku →</button>
@@ -2809,7 +2815,7 @@ async function renderStatistikPage(stage, acc) {
       <div class="tf-surface rounded-2xl p-4 space-y-1 border-emerald-500/25">
         <div class="text-[11px] tf-text-muted font-semibold">Total Profit ($)</div>
         <div class="font-mono-num font-bold text-xl ${(k.netPnlUsd || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtUsd(k.netPnlUsd || 0, true)}</div>
-        <div class="text-[11px] font-mono-num font-bold ${(k.totalProfitPercent || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pctStr(k.totalProfitPercent)} dari Equity ${fmtUsd(equityBase)} (Margin Used 2%)</div>
+        <div class="text-[11px] font-mono-num font-bold ${(k.totalProfitPercent || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pctStr(k.totalProfitPercent)} dari Equity ${fmtUsd(equityBase)} (Margin Used 3%)</div>
       </div>
       <div class="tf-surface rounded-2xl p-4 space-y-1">
         <div class="text-[11px] tf-text-muted font-semibold">Avg. Profit / Trade</div>
@@ -3162,19 +3168,19 @@ function renderSopPage(stage) {
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 1 BUY &amp; 1 SELL)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Alignment Tren &amp; Momentum</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50/200 + Slope • RSI(14)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfirmasi Candle di SNR</div><div class="font-heading font-bold text-sm mt-1 text-cyan-400">Candle Searah • Strong Close ≥ 65%</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL &amp; TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">SNR + ADR14 • RR 1:1–1.35 (Max $50)</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Eksekusi &amp; Proteksi Risiko</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Fixed TP/SL • Cooldown 48J • Margin 2%</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL &amp; TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">SNR + 1.0 ADR14 • RR 1:1–1:3 (Max $50)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Eksekusi &amp; Proteksi Risiko</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Fixed TP/SL • Cooldown 48J • Margin 3%</div></div>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2 border border-sky-500/25">
-          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry SOP F6-B (100% Real Live = Backtest)</div>
+          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry SOP F6-B Varian 3 (100% Real Live = Backtest = Smart Recovery)</div>
           <ul class="space-y-1.5 tf-text-muted list-disc pl-4">
             <li><strong class="text-slate-200">Triple EMA &amp; Slope Searah:</strong> <span class="text-emerald-400">BUY LIMIT</span> wajib <strong>Close &gt; EMA 20, EMA 50, EMA 200</strong> dengan kemiringan naik (<em>EMA200 &gt; 24 bar lalu</em> &amp; <em>EMA50 &gt; 12 bar lalu</em>). <span class="text-rose-400">SELL LIMIT</span> kebalikannya.</li>
             <li><strong class="text-slate-200">RSI(14) Momentum Searah:</strong> <span class="text-emerald-400">BUY</span> saat <strong>RSI 55–78</strong>; <span class="text-rose-400">SELL</span> saat <strong>RSI 22–45</strong> agar hanya masuk saat dorongan harga benar-benar kuat searah tren (menghindari pasar datar &amp; jenuh ekstrem).</li>
-            <li><strong class="text-slate-200">Candle Searah + Strong Close ≥ 65% di SNR:</strong> Candle konfirmasi H1 wajib searah order (Bullish untuk BUY / Bearish untuk SELL), ditutup kuat di <strong>≥ 65%</strong> rentang candle, dan menyentuh level SNR dengan Rejection / Pin Bar / Engulfing / RBS-SBR Retest.</li>
-            <li><strong class="text-slate-200">SL &amp; TP Dinamis SNR + Daily Range (ADR-14):</strong> RR <strong>tidak flat</strong> (dinamis <strong>1:1.00 s/d 1:1.35</strong> mengikuti jarak SNR &amp; ADR 14 hari selesai tiap era), dengan plafon mutlak TP &amp; SL <strong>≤ $50.00 (500 pips / 50 poin)</strong>.</li>
-            <li><strong class="text-slate-200">Cooldown SL 48 Jam &amp; Tanpa Intervensi Running:</strong> Tahan re-entry 48 jam di zona SNR yang baru kena SL; begitu order aktif (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
+            <li><strong class="text-slate-200">Candle Searah + Strong Close ≥ 65% di SNR 700 Bar:</strong> Candle konfirmasi H1 wajib searah order (Bullish untuk BUY / Bearish untuk SELL), ditutup kuat di <strong>≥ 65%</strong> rentang candle, dan menyentuh level SNR dengan Rejection / Pin Bar / Engulfing / RBS-SBR Retest.</li>
+            <li><strong class="text-slate-200">SL &amp; TP Dinamis SNR + Daily Range (1.0 ADR-14):</strong> RR <strong>tidak flat</strong> (dinamis <strong>1:1.00 s/d 1:3.00</strong> mengikuti jarak garis SNR lawan hingga <strong>1.0× ADR 14 hari</strong> tiap era), dengan plafon mutlak TP &amp; SL <strong>≤ $50.00 (500 pips / 50 poin)</strong>.</li>
+            <li><strong class="text-slate-200">Lot Margin Used 3% &amp; Tanpa Intervensi Running:</strong> Ukuran lot otomatis dihitung dari <strong>Margin Used 3%</strong> (berlaku seragam di Live, Visual Backtest, dan Smart Recovery); tahan re-entry 48 jam di zona SNR yang baru kena SL; begitu order aktif (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
           </ul>
         </div>
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2">

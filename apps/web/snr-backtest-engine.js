@@ -5,9 +5,10 @@
   'use strict';
 
   const MAX_TP_SL_DIST = 50.0; // Plafon maksimal TP & SL = $50.00 (500 pips / 50 poin XAUUSD)
-  const MAX_DYNAMIC_RR = 1.35; // Rentang RR dinamis F6-B: 1:1.00 .. 1:1.35 mengikuti garis SNR & Daily Range
-  const TP_ADR_MULT = 0.55;
-  const FALLBACK_TP_ADR_MULT = 0.42;
+  const MAX_DYNAMIC_RR = 3.0;  // Rentang RR dinamis F6-B Varian 3: 1:1.00 .. 1:3.00 mengikuti garis SNR & Daily Range
+  const TP_ADR_MULT = 1.0;
+  const FALLBACK_TP_ADR_MULT = 0.65;
+  const MARGIN_RISK_PERCENT = 3.0;
   const EMA_TREND_PERIOD = 200;
   const EMA_MID_PERIOD = 50;
   const EMA_FAST_PERIOD = 20;
@@ -175,6 +176,7 @@
     const stopLoss = Number((type === 'BUY' ? entryPrice - slDist : entryPrice + slDist).toFixed(2));
     const takeProfit = Number((type === 'BUY' ? entryPrice + tpDist : entryPrice - tpDist).toFixed(2));
     const rrRatio = Number((tpDist / slDist).toFixed(2));
+    if (rrRatio > maxRR) return null;
     return { stopLoss, takeProfit, riskPips, rewardPips, rrRatio };
   }
 
@@ -222,13 +224,13 @@
   }
 
   /**
-   * 0. Rumus Baku Lot Margin Used 2% (Compound Dinamis mengikuti Equity MT4/MT5)
-   * Formula: floor(((equity * 0.02 * leverage) / 100000) * 100) / 100, clamp [0.01, 50.0]
+   * 0. Rumus Baku Lot Margin Used 3% (Compound Dinamis mengikuti Equity MT4/MT5)
+   * Formula: floor(((equity * 0.03 * leverage) / 100000) * 100) / 100, clamp [0.01, 50.0]
    */
   function calculateMarginUsedLot(equity, leverage, riskPercent) {
     const eq = Math.max(0, Number(equity || 0));
     const lev = Math.max(1, Number(leverage || 100));
-    const risk = Number(riskPercent || 2.0);
+    const risk = Number(riskPercent || MARGIN_RISK_PERCENT);
     const marginUsed = eq * (risk / 100);
     let lot = Math.floor(((marginUsed * lev) / 100000) * 100) / 100;
     if (lot < 0.01) lot = 0.01;

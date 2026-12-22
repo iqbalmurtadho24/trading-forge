@@ -212,6 +212,7 @@ export function buildDynamicSnrAdrPlan(
   const stopLoss = Number((type === 'BUY' ? entryPrice - slDist : entryPrice + slDist).toFixed(2));
   const takeProfit = Number((type === 'BUY' ? entryPrice + tpDist : entryPrice - tpDist).toFixed(2));
   const rrRatio = Number((tpDist / slDist).toFixed(2));
+  if (rrRatio > maxRR) return null;
   return { stopLoss, takeProfit, riskPips, rewardPips, rrRatio };
 }
 
