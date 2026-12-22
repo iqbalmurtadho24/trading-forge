@@ -142,7 +142,7 @@ export function evaluateOutcomeBlindFilter(t: TradeRecord): { excluded: boolean;
 
 /**
  * 4. Deteksi Level SNR Baku — Port 100% Presisi dari indicators.ts (calculateSNRLevels)
- * - Pivot Kiri 8, Pivot Kanan 4, Lookback 1500 Bar, Kombinasi Ekor & Body
+ * - Pivot Kiri 8, Pivot Kanan 4, Lookback 700 Bar (Opsi 1 F6-B), Kombinasi Ekor & Body
  * - Dynamic Spacing: minSeparation = max(3.5, staticSpan/12), minGap = max(1.0, staticSpan/40), clusterTolerance = max(1.2, minSeparation*0.35)
  * - Mendukung Role Reversal (SBR / RBS) dan penanda [Garis Terbaru]
  */
@@ -152,7 +152,7 @@ export function detectSnrLevels(candles: Candle[]): SNRLevel[] {
   const minRequired = pivotLeft + pivotRight + 1;
   if (candles.length < minRequired) return [];
 
-  const lookbackBars = PATEN_RULES.lookbackBars || 1500;
+  const lookbackBars = PATEN_RULES.lookbackBars || 700;
   const slice = candles.slice(-Math.min(lookbackBars, candles.length));
   const currentPrice = slice[slice.length - 1].close;
   const minimumBuffer = PATEN_RULES.innerBufferPips / 10; // $1.00 (10 pips)

@@ -1109,7 +1109,7 @@ function syncChartOverlays(visibleCandles, snrLevels, btOrders, brokerPositions,
   const snrSig = levelsToRender.map((l) => `${l.id}:${l.basePrice || l.price}`).join('|');
   const lastCandle = visibleCandles[visibleCandles.length - 1];
   const lastTime = Number(lastCandle.time);
-  const windowStart = Number(visibleCandles[Math.max(0, visibleCandles.length - 1500)].time);
+  const windowStart = Number(visibleCandles[Math.max(0, visibleCandles.length - 700)].time);
 
   if (S.lastSnrSig === snrSig && snrSig !== '' && S.lwSnrSeries.length === levelsToRender.length) {
     // Fast-path: extend existing SNR lines to newest candle
@@ -2736,7 +2736,7 @@ async function renderStatistikPage(stage, acc) {
           <i class="bi bi-lock-fill text-amber-400"></i>
           <span>Dashboard Statistik Lengkap (${esc(acc.platform)} #${esc(acc.login)})</span>
         </div>
-        <div class="tf-text-muted">Rule Paten F6-B (100% Sinkron Live = Backtest): LIMIT ONLY • H1 • EMA 20/50/200 + Slope • RSI(14) 55–78 / 22–45 • Candle Searah Strong Close ≥65% + SNR • SL/TP Dinamis ADR-14 (RR 1:1–1.35, Max $50/500p) • Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J • Margin Used 2% (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
+        <div class="tf-text-muted">Rule Paten F6-B (100% Sinkron Live = Backtest): LIMIT ONLY • H1 • SNR 700 Bar • EMA 20/50/200 + Slope • RSI(14) 55–78 / 22–45 • Candle Searah Strong Close ≥65% • SL/TP Dinamis ADR-14 (RR 1:1–1.35, Max $50/500p) • Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J • Margin Used 2% (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="openPage('sop')" class="px-3 py-1.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Aturan Baku →</button>
@@ -3128,7 +3128,7 @@ function renderSopPage(stage) {
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Pair &amp; Timeframe</div><div class="font-heading font-bold text-sm mt-1">XAUUSD • H1 Baku (Candle Tutup)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Pair, TF &amp; Lookback SNR</div><div class="font-heading font-bold text-sm mt-1">XAUUSD • H1 • SNR 700 Bar</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 1 BUY &amp; 1 SELL)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Alignment Tren &amp; Momentum</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50/200 + Slope • RSI(14)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfirmasi Candle di SNR</div><div class="font-heading font-bold text-sm mt-1 text-cyan-400">Candle Searah • Strong Close ≥ 65%</div></div>

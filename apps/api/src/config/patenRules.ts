@@ -8,7 +8,7 @@ export const PATEN_RULES = Object.freeze({
   symbol: 'XAUUSD',
   timeframe: '1h',
   timeframeLabel: 'H1',
-  lookbackBars: 1500,
+  lookbackBars: 700,             // Lookback SNR 700 bar H1 (~1,5 bulan • Opsi 1 F6-B: WR 56,56%, 2,1x frekuensi)
   snrDistance: 0,
   pendingOrderMode: 'LIMIT_ONLY' as const,
   autoDualOrder: true,

@@ -237,12 +237,12 @@
   }
 
   /**
-   * 1. calculateSNRLevels — Persis indicators.ts (1500 bar, Pivot 8/4, Dynamic Spacing, SBR/RBS, Garis Terbaru)
+   * 1. calculateSNRLevels — Persis indicators.ts (700 bar Opsi 1 F6-B, Pivot 8/4, Dynamic Spacing, SBR/RBS, Garis Terbaru)
    */
   function calculateSNRLevels(allCandles, opts) {
     const pivotLeft = (opts && opts.pivotLeft) || 8;
     const pivotRight = (opts && opts.pivotRight) || 4;
-    const lookbackBars = (opts && opts.maxLookbackBars) || 1500;
+    const lookbackBars = (opts && opts.maxLookbackBars) || 700;
     const maxLevels = (opts && opts.maxLevelsPerSide) || 4;
     const minBuf = ((opts && opts.innerBufferPips) || 10) / 10;
     const slDist = ((opts && opts.outerBufferPips) || 25) / 10;
@@ -466,7 +466,7 @@
   function createFastSnrTracker(allCandles, opts) {
     const pivotLeft = (opts && opts.pivotLeft) || 8;
     const pivotRight = (opts && opts.pivotRight) || 4;
-    const lookbackBars = (opts && opts.maxLookbackBars) || 1500;
+    const lookbackBars = (opts && opts.maxLookbackBars) || 700;
     const maxLevels = (opts && opts.maxLevelsPerSide) || 4;
     const minBuf = ((opts && opts.innerBufferPips) || 10) / 10;
     const slDist = ((opts && opts.outerBufferPips) || 25) / 10;
