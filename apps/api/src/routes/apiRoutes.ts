@@ -458,12 +458,27 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
       opMode = 'NORMAL';
     }
 
-    db.prepare('UPDATE mt_accounts SET execution_enabled = ?, recovery_enabled = ?, operation_mode = ? WHERE id = ?').run(
-      execOn,
-      recOn,
-      opMode,
-      accountId
-    );
+    // Sinkronkan modal/equity awal Internal Chart jika dikirim dari UI backtest
+    const isInternal = existing.platform === 'INTERNAL' || accountId === 'acc_internal_sim';
+    if (isInternal && body.initialEquity !== undefined) {
+      const nextEq = Math.max(100, Number(body.initialEquity) || 10000);
+      const floating = positions.reduce((s, p) => s + Number((p as Record<string, any>).profit || 0), 0);
+      db.prepare('UPDATE mt_accounts SET balance = ?, equity = ?, execution_enabled = ?, recovery_enabled = ?, operation_mode = ? WHERE id = ?').run(
+        nextEq,
+        Number((nextEq + floating).toFixed(2)),
+        execOn,
+        recOn,
+        opMode,
+        accountId
+      );
+    } else {
+      db.prepare('UPDATE mt_accounts SET execution_enabled = ?, recovery_enabled = ?, operation_mode = ? WHERE id = ?').run(
+        execOn,
+        recOn,
+        opMode,
+        accountId
+      );
+    }
     const updated = db.prepare('SELECT * FROM mt_accounts WHERE id = ?').get(accountId) as Record<string, any>;
     return { success: true, account: mapAccountRow(db, updated) };
   });

@@ -302,12 +302,12 @@ export function evaluateOpsiE3OnClosedCandle(params: {
   const out: StrategySignalCandidate[] = [];
   let activeCount = (hasBuy ? 1 : 0) + (hasSell ? 1 : 0);
 
-  // 1. BUY LIMIT (F6-B) — Close > EMA20/50/200 + Slope Naik + RSI 50..80 + Candle Bullish Strong Close >=65% + Konfirmasi SNR
+  // 1. BUY LIMIT (F6-B Varian 3) — Close > EMA20/50 (+ EMA200 jika aktif) + Slope Naik + RSI 55..78 + Strong Close >=65% + SNR
+  const ema200BuyOk = !PATEN_RULES.useEma200Filter || (Number(c.close) > ema200Val && ema200Val > ema200Prev24);
   const buyMomentumOk =
-    Number(c.close) > ema200Val &&
+    ema200BuyOk &&
     Number(c.close) > ema50Val &&
     Number(c.close) > ema20Val &&
-    ema200Val > ema200Prev24 &&
     ema50Val > ema50Prev12 &&
     rsi14Val >= PATEN_RULES.rsiBuyMin &&
     rsi14Val <= PATEN_RULES.rsiBuyMax &&
@@ -377,12 +377,12 @@ export function evaluateOpsiE3OnClosedCandle(params: {
     }
   }
 
-  // 2. SELL LIMIT (F6-B) — Close < EMA20/50/200 + Slope Turun + RSI 20..50 + Candle Bearish Strong Close >=65% + Konfirmasi SNR
+  // 2. SELL LIMIT (F6-B Varian 3) — Close < EMA20/50 (+ EMA200 jika aktif) + Slope Turun + RSI 22..45 + Strong Close >=65% + SNR
+  const ema200SellOk = !PATEN_RULES.useEma200Filter || (Number(c.close) < ema200Val && ema200Val < ema200Prev24);
   const sellMomentumOk =
-    Number(c.close) < ema200Val &&
+    ema200SellOk &&
     Number(c.close) < ema50Val &&
     Number(c.close) < ema20Val &&
-    ema200Val < ema200Prev24 &&
     ema50Val < ema50Prev12 &&
     rsi14Val <= PATEN_RULES.rsiSellMax &&
     rsi14Val >= PATEN_RULES.rsiSellMin &&

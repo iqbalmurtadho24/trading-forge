@@ -799,7 +799,7 @@ async function renderChartPage(stage, acc) {
                 ${acc.isInternal ? `
                   <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl tf-surface-2 border border-sky-500/40 text-xs">
                     <span class="tf-text-muted text-[11px] font-semibold">Equity Awal ($)</span>
-                    <input id="bt-internal-equity-idle" type="number" min="100" step="100" value="${Number(S.btInternalStartEquity || acc.equity || acc.balance || 10000)}" oninput="btPreviewInternalEquity(this.value)" aria-label="Equity awal backtest internal" class="w-24 bg-transparent font-mono-num font-bold text-amber-400 outline-none text-right">
+                    <input id="bt-internal-equity-idle" type="number" min="100" step="100" value="${Number(S.btInternalStartEquity || acc.equity || acc.balance || 10000)}" oninput="btPreviewInternalEquity(this.value)" onchange="btSyncInternalEquity(this.value)" aria-label="Equity awal backtest internal" class="w-24 bg-transparent font-mono-num font-bold text-amber-400 outline-none text-right">
                   </label>
                 ` : ''}
               </div>
@@ -841,19 +841,6 @@ async function renderChartPage(stage, acc) {
             <!-- REKAP HASIL BACKTEST HUD (Hanya muncul saat mode backtest aktif) -->
             <div id="bt-hud" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 p-2.5 rounded-xl bg-[var(--bg)]/80 border tf-border text-xs">
               ${renderBtHudInner()}
-            </div>
-            <!-- TABEL JURNAL INPUT BACKTEST REAL-TIME (PENDING / RUNNING / TP / SL / CANCEL 24J) -->
-            <div class="rounded-xl bg-[var(--bg)]/70 border tf-border p-3 space-y-2">
-              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div class="font-heading font-bold flex items-center gap-1.5">
-                  <i class="bi bi-table text-amber-400"></i>
-                  <span>Tabel Jurnal Input Backtest (Preview Sebelum Simpan)</span>
-                </div>
-                <span class="text-[11px] tf-text-muted">Klik <strong>Simpan &amp; Lanjut Live</strong> untuk masuk ke Jurnal Transaksi &amp; lanjutkan posisi aktif; klik <strong>Selesai</strong> jika tidak ingin menyimpan.</span>
-              </div>
-              <div id="bt-orders-log" class="overflow-x-auto max-h-64 overflow-y-auto">
-                ${renderBtOrdersLogInner()}
-              </div>
             </div>
           `}
         </div>
@@ -904,13 +891,44 @@ async function renderChartPage(stage, acc) {
           <div class="flex justify-between"><span class="tf-text-muted">Margin Used 3% → Lot</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">${fmtUsd((acc.equity || acc.balance || 0) * 0.03)} → ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Support S1 Terdekat</span><span class="font-mono-num font-bold text-emerald-400">${nearestSup ? nearestSup.price.toFixed(2) : '-'}</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Resistance R1 Terdekat</span><span class="font-mono-num font-bold text-rose-400">${nearestRes ? nearestRes.price.toFixed(2) : '-'}</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (F6-B V3)</span><span class="font-bold text-sky-400">SNR 700 • EMA 20/50/200+Slope • RSI • Close ≥65%</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (Uji Coba)</span><span class="font-bold text-sky-400">SNR 700 • EMA 20/50+Slope • RSI • Close ≥65% • <span class="text-amber-400">EMA200 OFF</span></span></div>
           <div class="flex justify-between"><span class="tf-text-muted">SL / TP &amp; Daily Range</span><span class="font-bold text-emerald-400">SNR + 1.0 ADR14 • RR 1:1–1:3 (Max $50 / 500p)</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Filter Waktu &amp; Cooldown</span><span class="font-bold text-amber-400">Skip Jumat &amp; 12–15 UTC • Cooldown SL 48J</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Sinkron Live = Backtest</span><span class="font-bold text-amber-400">100% Identik (Candle H1 Tutup • C+1)</span></div>
         </div>
       </div>
     </div>
+
+    ${S.btActive ? `
+      <!-- PANEL 2 KOLOM SAAT BACKTEST: KIRI TABEL TRANSAKSI | KANAN REKAPAN MATRIKS PIPS KALENDER (HP OTOMATIS DI BAWAHNYA) -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div class="xl:col-span-6 tf-surface rounded-2xl p-4 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="font-heading font-bold flex items-center gap-1.5">
+              <i class="bi bi-table text-amber-400"></i>
+              <span>Tabel Jurnal Input Backtest (Preview Sebelum Simpan)</span>
+            </div>
+            <span class="text-[11px] tf-text-muted">Klik <strong>Simpan &amp; Lanjut Live</strong> untuk masuk ke Jurnal Transaksi.</span>
+          </div>
+          <div id="bt-orders-log" class="overflow-x-auto max-h-80 overflow-y-auto">
+            ${renderBtOrdersLogInner()}
+          </div>
+        </div>
+
+        <div class="xl:col-span-6 tf-surface rounded-2xl p-4 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="font-heading font-bold flex items-center gap-1.5">
+              <i class="bi bi-calendar3 text-emerald-400"></i>
+              <span>Rekapan Matriks Pips Kalender (Tahun × Jan–Des)</span>
+            </div>
+            <span class="text-[11px] tf-text-muted">Update otomatis real-time saat backtest berjalan</span>
+          </div>
+          <div id="bt-calendar-matrix" class="overflow-x-auto max-h-80 overflow-y-auto">
+            ${renderBtCalendarMatrixInner()}
+          </div>
+        </div>
+      </div>
+    ` : ''}
 
     <!-- BOTTOM 3-TAB PANEL: MT4/MT5 Live | Antrean & ACK | Smart Recovery -->
     <div class="tf-surface rounded-2xl p-4 space-y-3">
@@ -1744,7 +1762,7 @@ function renderBtOrdersLogInner() {
         <th class="py-1.5 pr-2">Waktu</th>
         <th class="py-1.5 pr-2">Status &amp; Sinkron</th>
         <th class="py-1.5 pr-2">Arah</th>
-        <th class="py-1.5 pr-2">Lot 2%</th>
+        <th class="py-1.5 pr-2">Lot 3%</th>
         <th class="py-1.5 pr-2">Entry</th>
         <th class="py-1.5 pr-2">SL</th>
         <th class="py-1.5 pr-2">TP</th>
@@ -1758,14 +1776,85 @@ function renderBtOrdersLogInner() {
   </table>`;
 }
 
+function renderBtCalendarMatrixInner() {
+  const closed = (S.btOrders || []).filter((o) => o.status === 'CLOSED_TP' || o.status === 'CLOSED_SL');
+  if (!closed.length) {
+    return '<div class="tf-text-muted text-center py-6 text-xs">Belum ada transaksi TP/SL. Tekan <strong>Start</strong> atau <strong>Akhir</strong> untuk melihat rekapan matriks bulanan.</div>';
+  }
+  const yearMap = new Map();
+  const totals = new Array(12).fill(0);
+  const hasMonthTotal = new Array(12).fill(false);
+  let grandTotal = 0;
+
+  for (let i = 0; i < closed.length; i++) {
+    const o = closed[i];
+    const t = Number(o.entryTime || 0);
+    if (!t) continue;
+    const d = new Date(t * 1000);
+    const yr = d.getUTCFullYear();
+    const mo = d.getUTCMonth();
+    const p = Number(o.pips || 0);
+    if (!yearMap.has(yr)) yearMap.set(yr, { year: yr, months: new Array(12).fill(null), ytd: 0 });
+    const row = yearMap.get(yr);
+    row.months[mo] = (row.months[mo] === null ? 0 : row.months[mo]) + p;
+    row.ytd += p;
+    totals[mo] += p;
+    hasMonthTotal[mo] = true;
+    grandTotal += p;
+  }
+
+  const rows = Array.from(yearMap.values()).sort((a, b) => a.year - b.year);
+  const fmtCell = (val) => {
+    if (val === null || val === undefined) return '<td class="py-1.5 px-1.5 text-right tf-text-muted">-</td>';
+    const cls = val > 0 ? 'text-emerald-400' : val < 0 ? 'text-rose-400' : 'tf-text-muted';
+    return `<td class="py-1.5 px-1.5 text-right font-semibold ${cls}">${val > 0 ? '+' : ''}${val.toFixed(1)}</td>`;
+  };
+
+  return `<table class="w-full text-[11px] font-mono-num whitespace-nowrap">
+    <thead class="sticky top-0 bg-[var(--surface)] border-b tf-border tf-text-muted font-sans">
+      <tr>
+        <th class="py-1.5 pr-2 text-left">Thn</th>
+        ${MONTHS_ID.map((m) => `<th class="py-1.5 px-1.5 text-right">${m}</th>`).join('')}
+        <th class="py-1.5 pl-2 text-right text-amber-400">YTD</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y tf-border">
+      ${rows
+        .map(
+          (r) => `<tr class="hover:bg-[var(--surface-2)]/50">
+            <td class="py-1.5 pr-2 font-bold text-slate-200">${r.year}</td>
+            ${r.months.map((v) => fmtCell(v)).join('')}
+            <td class="py-1.5 pl-2 text-right font-bold ${r.ytd >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${r.ytd > 0 ? '+' : ''}${r.ytd.toFixed(1)}</td>
+          </tr>`
+        )
+        .join('')}
+    </tbody>
+    <tfoot class="sticky bottom-0 bg-[var(--surface)] border-t-2 border-amber-500/40 font-bold">
+      <tr>
+        <td class="py-2 pr-2 text-amber-400 font-sans">TOTAL</td>
+        ${totals
+          .map((v, idx) =>
+            !hasMonthTotal[idx]
+              ? '<td class="py-2 px-1.5 text-right tf-text-muted">-</td>'
+              : `<td class="py-2 px-1.5 text-right ${v >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${v > 0 ? '+' : ''}${v.toFixed(1)}</td>`
+          )
+          .join('')}
+        <td class="py-2 pl-2 text-right ${grandTotal >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${grandTotal > 0 ? '+' : ''}${grandTotal.toFixed(1)}</td>
+      </tr>
+    </tfoot>
+  </table>`;
+}
+
 function updateBtUi() {
   const c = document.getElementById('bt-bar-counter');
   const h = document.getElementById('bt-hud');
   const log = document.getElementById('bt-orders-log');
+  const cal = document.getElementById('bt-calendar-matrix');
   const total = S.chartData?.candles?.length || 0;
   if (c) c.textContent = `Bar ${S.btIdx} / ${total}`;
   if (h) h.innerHTML = renderBtHudInner();
   if (log) log.innerHTML = renderBtOrdersLogInner();
+  if (cal) cal.innerHTML = renderBtCalendarMatrixInner();
   updateBtSaveButtonVisual();
 }
 
@@ -1897,13 +1986,40 @@ window.btPreviewInternalEquity = function (val) {
   }
 };
 
-window.btSetInternalStartEquity = function (val) {
+window.btSyncInternalEquity = async function (val) {
+  const num = Math.max(100, Number(val) || 10000);
+  S.btInternalStartEquity = num;
+  try { localStorage.setItem('tf_internal_bt_equity', String(num)); } catch {}
+  if (S.internalAccount) {
+    S.internalAccount.balance = num;
+    S.internalAccount.equity = num;
+    S.internalAccount.recommendedLot = window.TFEngine
+      ? window.TFEngine.calculateMarginUsedLot(num, S.internalAccount.leverage || 100, 3.0)
+      : Number(S.internalAccount.recommendedLot || 0.3);
+    renderAccountStripAndSidebar();
+    const ordEq = document.getElementById('ord-live-equity');
+    const ordMg = document.getElementById('ord-live-margin');
+    const ordLot = document.getElementById('ord-lot');
+    if (ordEq) ordEq.textContent = `${fmtUsd(num)} (1:${S.internalAccount.leverage || 100})`;
+    if (ordMg) ordMg.textContent = `${fmtUsd(num * 0.03)} → ${S.internalAccount.recommendedLot.toFixed(2)} Lot`;
+    if (ordLot) ordLot.value = S.internalAccount.recommendedLot.toFixed(2);
+  }
+  try {
+    await api('/api/v1/accounts/acc_internal_sim/execution', {
+      method: 'PATCH',
+      body: { initialEquity: num },
+    });
+  } catch {}
+};
+
+window.btSetInternalStartEquity = async function (val) {
   const num = Math.max(100, Number(val) || 10000);
   S.btInternalStartEquity = num;
   S.btStartEquity = num;
   try { localStorage.setItem('tf_internal_bt_equity', String(num)); } catch {}
   const inp = document.getElementById('bt-internal-equity-input');
   if (inp) inp.value = String(num);
+  await window.btSyncInternalEquity(num);
   if (S.btActive) {
     stopAllTimers();
     const cs = S.chartData?.candles || [];
@@ -1915,7 +2031,7 @@ window.btSetInternalStartEquity = function (val) {
     S.btSeq = 1;
     if (cs.length >= 25) stepBacktestEngine(cs, S.btIdx);
     renderCurrentPage();
-    toast(`Equity awal backtest diubah ke ${fmtUsd(num)} (Lot Margin Used 3% otomatis menyesuaikan).`);
+    toast(`Equity awal INTERNAL disamakan ke ${fmtUsd(num)} (Lot Margin Used 3% otomatis menyesuaikan).`);
   }
 };
 
@@ -1930,6 +2046,7 @@ window.openVisualBacktest = async function () {
     S.btInternalStartEquity = Math.max(100, Number.isFinite(customEq) ? customEq : 10000);
     try { localStorage.setItem('tf_internal_bt_equity', String(S.btInternalStartEquity)); } catch {}
     S.btStartEquity = S.btInternalStartEquity;
+    await window.btSyncInternalEquity(S.btStartEquity);
   } else {
     S.btStartEquity = Number(acc?.equity || acc?.balance || 10000);
   }
@@ -3166,7 +3283,7 @@ function renderSopPage(stage) {
       <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Pair, TF &amp; Lookback SNR</div><div class="font-heading font-bold text-sm mt-1">XAUUSD • H1 • SNR 700 Bar</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 1 BUY &amp; 1 SELL)</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Alignment Tren &amp; Momentum</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50/200 + Slope • RSI(14)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Alignment Tren &amp; Momentum</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50 + Slope • RSI(14) • <span class="text-amber-400">EMA200 OFF</span></div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfirmasi Candle di SNR</div><div class="font-heading font-bold text-sm mt-1 text-cyan-400">Candle Searah • Strong Close ≥ 65%</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL &amp; TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">SNR + 1.0 ADR14 • RR 1:1–1:3 (Max $50)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Eksekusi &amp; Proteksi Risiko</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Fixed TP/SL • Cooldown 48J • Margin 3%</div></div>
@@ -3176,7 +3293,7 @@ function renderSopPage(stage) {
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2 border border-sky-500/25">
           <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry SOP F6-B Varian 3 (100% Real Live = Backtest = Smart Recovery)</div>
           <ul class="space-y-1.5 tf-text-muted list-disc pl-4">
-            <li><strong class="text-slate-200">Triple EMA &amp; Slope Searah:</strong> <span class="text-emerald-400">BUY LIMIT</span> wajib <strong>Close &gt; EMA 20, EMA 50, EMA 200</strong> dengan kemiringan naik (<em>EMA200 &gt; 24 bar lalu</em> &amp; <em>EMA50 &gt; 12 bar lalu</em>). <span class="text-rose-400">SELL LIMIT</span> kebalikannya.</li>
+            <li><strong class="text-slate-200">EMA 20/50 &amp; Slope Searah <span class="text-amber-400">(Filter EMA 200 Sementara OFF — Uji Coba)</span>:</strong> <span class="text-emerald-400">BUY LIMIT</span> wajib <strong>Close &gt; EMA 20 &amp; EMA 50</strong> dengan kemiringan naik (<em>EMA50 &gt; 12 bar lalu</em>). <span class="text-rose-400">SELL LIMIT</span> kebalikannya.</li>
             <li><strong class="text-slate-200">RSI(14) Momentum Searah:</strong> <span class="text-emerald-400">BUY</span> saat <strong>RSI 55–78</strong>; <span class="text-rose-400">SELL</span> saat <strong>RSI 22–45</strong> agar hanya masuk saat dorongan harga benar-benar kuat searah tren (menghindari pasar datar &amp; jenuh ekstrem).</li>
             <li><strong class="text-slate-200">Candle Searah + Strong Close ≥ 65% di SNR 700 Bar:</strong> Candle konfirmasi H1 wajib searah order (Bullish untuk BUY / Bearish untuk SELL), ditutup kuat di <strong>≥ 65%</strong> rentang candle, dan menyentuh level SNR dengan Rejection / Pin Bar / Engulfing / RBS-SBR Retest.</li>
             <li><strong class="text-slate-200">SL &amp; TP Dinamis SNR + Daily Range (1.0 ADR-14):</strong> RR <strong>tidak flat</strong> (dinamis <strong>1:1.00 s/d 1:3.00</strong> mengikuti jarak garis SNR lawan hingga <strong>1.0× ADR 14 hari</strong> tiap era), dengan plafon mutlak TP &amp; SL <strong>≤ $50.00 (500 pips / 50 poin)</strong>.</li>

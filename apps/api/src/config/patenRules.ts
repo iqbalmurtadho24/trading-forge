@@ -19,7 +19,8 @@ export const PATEN_RULES = Object.freeze({
   showSNRBufferZone: false,      // Garis Tunggal Bersih (Baku)
   innerBufferPips: 10,
   outerBufferPips: 25,
-  emaTrendPeriod: 200,           // Filter Tren EMA200 (BUY > EMA200, SELL < EMA200)
+  useEma200Filter: false,        // Sementara DIMATIKAN untuk uji coba backtest & evaluasi (EMA20/50 + Slope + RSI tetap aktif)
+  emaTrendPeriod: 200,           // Periode EMA200 (siap diaktifkan kembali kapan saja)
   emaMidPeriod: 50,              // Filter Momentum Menengah EMA50 (F6-B)
   emaFastPeriod: 20,             // Filter Momentum Cepat EMA20 (F6-B)
   ema200SlopeLookback: 24,       // Slope EMA200 24 bar H1 (1 hari) searah tren

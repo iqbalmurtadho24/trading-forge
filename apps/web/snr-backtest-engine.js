@@ -9,6 +9,7 @@
   const TP_ADR_MULT = 1.0;
   const FALLBACK_TP_ADR_MULT = 0.65;
   const MARGIN_RISK_PERCENT = 3.0;
+  const USE_EMA200_FILTER = false; // Sementara DIMATIKAN untuk uji coba backtest & evaluasi (identik dengan patenRules.ts!)
   const EMA_TREND_PERIOD = 200;
   const EMA_MID_PERIOD = 50;
   const EMA_FAST_PERIOD = 20;
@@ -1064,12 +1065,12 @@
     const out = [];
     let activeCount = (hasBuy ? 1 : 0) + (hasSell ? 1 : 0);
 
-    // 1. BUY LIMIT (F6-B)
+    // 1. BUY LIMIT (F6-B Varian 3)
+    const ema200BuyOk = !USE_EMA200_FILTER || (Number(c.close) > ema200Val && ema200Val > ema200Prev24);
     const buyMomentumOk =
-      Number(c.close) > ema200Val &&
+      ema200BuyOk &&
       Number(c.close) > ema50Val &&
       Number(c.close) > ema20Val &&
-      ema200Val > ema200Prev24 &&
       ema50Val > ema50Prev12 &&
       rsi14Val >= RSI_BUY_MIN &&
       rsi14Val <= RSI_BUY_MAX &&
@@ -1127,12 +1128,12 @@
       }
     }
 
-    // 2. SELL LIMIT (F6-B)
+    // 2. SELL LIMIT (F6-B Varian 3)
+    const ema200SellOk = !USE_EMA200_FILTER || (Number(c.close) < ema200Val && ema200Val < ema200Prev24);
     const sellMomentumOk =
-      Number(c.close) < ema200Val &&
+      ema200SellOk &&
       Number(c.close) < ema50Val &&
       Number(c.close) < ema20Val &&
-      ema200Val < ema200Prev24 &&
       ema50Val < ema50Prev12 &&
       rsi14Val <= RSI_SELL_MAX &&
       rsi14Val >= RSI_SELL_MIN &&
