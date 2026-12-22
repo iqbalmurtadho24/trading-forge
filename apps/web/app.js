@@ -45,6 +45,7 @@ const S = {
   btSeq: 1,
   btDynamicSnr: [],
   btStartEquity: 10000,
+  btInternalStartEquity: Number(localStorage.getItem('tf_internal_bt_equity') || 0) || 10000,
   btLeverage: 100,
   btExistingKeys: new Set(),
   btExistingActiveKeys: new Set(),
@@ -781,18 +782,32 @@ async function renderChartPage(stage, acc) {
 
         <div id="tf-lw-chart" class="w-full h-[320px] sm:h-[390px] rounded-xl overflow-hidden border tf-border bg-[#0b1220]"></div>
 
-        <!-- BACKTEST BAR UNDER CHART (Idle: HANYA tombol BACKTEST METODE CORE!) -->
+        <!-- BACKTEST BAR UNDER CHART (Idle: tombol BACKTEST METODE CORE + input Equity Awal khusus Internal Chart) -->
         <div class="pt-2 border-t tf-border space-y-3">
           ${!S.btActive ? `
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <button type="button" id="btn-open-bt" onclick="openVisualBacktest()" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-heading font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-amber-500/20">
-                <i class="bi bi-play-fill text-sm"></i><span>BACKTEST METODE</span><span class="px-1.5 py-0.5 rounded bg-slate-950 text-amber-400 text-[10px] font-mono-num">CORE</span>
-              </button>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="btn-open-bt" onclick="openVisualBacktest()" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-heading font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-amber-500/20">
+                  <i class="bi bi-play-fill text-sm"></i><span>BACKTEST METODE</span><span class="px-1.5 py-0.5 rounded bg-slate-950 text-amber-400 text-[10px] font-mono-num">CORE</span>
+                </button>
+                ${acc.isInternal ? `
+                  <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl tf-surface-2 border border-sky-500/40 text-xs">
+                    <span class="tf-text-muted text-[11px] font-semibold">Equity Awal ($)</span>
+                    <input id="bt-internal-equity-idle" type="number" min="100" step="100" value="${Number(S.btInternalStartEquity || acc.equity || acc.balance || 10000)}" oninput="btPreviewInternalEquity(this.value)" aria-label="Equity awal backtest internal" class="w-24 bg-transparent font-mono-num font-bold text-amber-400 outline-none text-right">
+                  </label>
+                ` : ''}
+              </div>
               <span class="text-[11px] tf-text-muted">Klik tombol untuk mulai visual backtest H1 &amp; pilih candle langsung di chart</span>
             </div>
           ` : `
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">
+                ${acc.isInternal ? `
+                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl tf-surface-2 border border-sky-500/40 text-xs" title="Ubah equity awal simulasi backtest Internal Chart (Lot otomatis ikut Margin Used 2%)">
+                    <span class="tf-text-muted text-[11px] font-semibold">Equity Awal ($)</span>
+                    <input id="bt-internal-equity-input" type="number" min="100" step="100" value="${Number(S.btStartEquity || 10000)}" onchange="btSetInternalStartEquity(this.value)" aria-label="Equity awal backtest internal" class="w-24 bg-transparent font-mono-num font-bold text-amber-400 outline-none text-right">
+                  </label>
+                ` : ''}
                 <button type="button" onclick="btJumpStart()" class="px-2.5 py-1.5 rounded-lg tf-surface-2 text-xs font-bold cursor-pointer" title="Ke Bar Awal"><i class="bi bi-skip-backward-fill"></i> Awal</button>
                 <button type="button" onclick="btTogglePick()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${S.btPickMode ? 'bg-amber-500 text-slate-950' : 'tf-surface-2'}"><i class="bi bi-crosshair mr-1"></i>${S.btPickMode ? 'Klik Candle di Chart...' : 'Pilih Bar di Chart'}</button>
                 <button type="button" id="btn-bt-play" onclick="btTogglePlay()" class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${S.btPlaying ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600 text-white'}"><i class="bi ${S.btPlaying ? 'bi-pause-fill' : 'bi-play-fill'} mr-1"></i>${S.btPlaying ? 'Jeda' : 'Start'}</button>
@@ -1844,12 +1859,50 @@ function stepBacktestEngine(allCandles, endIdx) {
   }
 }
 
+window.btPreviewInternalEquity = function (val) {
+  const num = Number(val);
+  if (Number.isFinite(num) && num >= 100) {
+    S.btInternalStartEquity = num;
+    try { localStorage.setItem('tf_internal_bt_equity', String(num)); } catch {}
+  }
+};
+
+window.btSetInternalStartEquity = function (val) {
+  const num = Math.max(100, Number(val) || 10000);
+  S.btInternalStartEquity = num;
+  S.btStartEquity = num;
+  try { localStorage.setItem('tf_internal_bt_equity', String(num)); } catch {}
+  const inp = document.getElementById('bt-internal-equity-input');
+  if (inp) inp.value = String(num);
+  if (S.btActive) {
+    stopAllTimers();
+    const cs = S.chartData?.candles || [];
+    S.btIdx = S.btStartIdx || Math.min(cs.length, cs.length >= 205 ? 200 : 25);
+    S.btOrders = [];
+    S.btActiveOrders = [];
+    S.btRecentSl = [];
+    S.btRealizedPnl = 0;
+    S.btSeq = 1;
+    if (cs.length >= 25) stepBacktestEngine(cs, S.btIdx);
+    renderCurrentPage();
+    toast(`Equity awal backtest diubah ke ${fmtUsd(num)} (Lot Margin Used 2% otomatis menyesuaikan).`);
+  }
+};
+
 window.openVisualBacktest = async function () {
   stopAllTimers();
   const acc = activeAcc();
   S.recBtActive = false;
   S.btActive = true;
-  S.btStartEquity = Number(acc?.equity || acc?.balance || 10000);
+  if (acc?.isInternal) {
+    const idleInp = document.getElementById('bt-internal-equity-idle');
+    const customEq = Number(idleInp?.value || S.btInternalStartEquity || acc?.equity || acc?.balance || 10000);
+    S.btInternalStartEquity = Math.max(100, Number.isFinite(customEq) ? customEq : 10000);
+    try { localStorage.setItem('tf_internal_bt_equity', String(S.btInternalStartEquity)); } catch {}
+    S.btStartEquity = S.btInternalStartEquity;
+  } else {
+    S.btStartEquity = Number(acc?.equity || acc?.balance || 10000);
+  }
   S.btLeverage = Number(acc?.leverage || 100);
   S.btExistingKeys = new Set();
   S.btExistingActiveKeys = new Set();
