@@ -12,6 +12,7 @@ const S = {
   patenRules: null,
   session: null,
   chartData: null,
+  chartCache: {},
   trades: [],
   stats: null,
   execution: null,
@@ -693,6 +694,7 @@ window.switchAccountChartSource = async function (chartSource, symbol = '') {
     });
     stopAllTimers();
     S.btActive = false;
+    S.chartCache = {};
     await loadAccounts(true);
     toast(chartSource === 'DATABASE' ? `Menggunakan Database Chart (${symbol || acc.chartSymbol} H1).` : `Menggunakan Feed Broker (${acc.platform} #${acc.login}).`);
     await renderCurrentPage();
@@ -705,14 +707,21 @@ window.setChartBarLimit = async function (lim) {
   S.chartBarLimit = Math.max(500, Math.min(200000, Number(lim) || 5000));
   stopAllTimers();
   S.btActive = false;
+  S.chartCache = {};
   await renderCurrentPage();
 };
 
 async function renderChartPage(stage, acc) {
+  const cacheKey = `${acc.id}:${acc.chartSource}:${acc.chartSymbol}:${S.chartBarLimit}`;
+  const cached = S.chartCache && S.chartCache[cacheKey];
+  const cacheFresh = cached && Date.now() - cached.at < 60000;
   const [chartRes, execRes] = await Promise.all([
-    api(`/api/v1/accounts/${acc.id}/chart?limit=${S.chartBarLimit}`),
+    cacheFresh ? Promise.resolve(cached.data) : api(`/api/v1/accounts/${acc.id}/chart?limit=${S.chartBarLimit}`),
     api(`/api/v1/accounts/${acc.id}/execution`),
   ]);
+  if (!cacheFresh && chartRes && chartRes.candles) {
+    S.chartCache[cacheKey] = { at: Date.now(), data: chartRes };
+  }
   S.chartData = chartRes;
   S.execution = execRes;
   renderAccountStripAndSidebar();
@@ -1372,11 +1381,33 @@ function createDaySeparatorPrimitive(chart, isDark) {
           const h = scope.bitmapSize.height;
           const pr = scope.horizontalPixelRatio;
           const ts = chart.timeScale();
+          const vis = typeof ts.getVisibleRange === 'function' ? ts.getVisibleRange() : null;
+          let lo = 0;
+          let hi = dayStartTimes.length - 1;
+          if (vis && vis.from !== undefined && vis.to !== undefined) {
+            const fromT = Number(vis.from);
+            let l = 0, r = dayStartTimes.length - 1;
+            while (l < r) {
+              const mid = (l + r) >> 1;
+              if (dayStartTimes[mid] < fromT) l = mid + 1;
+              else r = mid;
+            }
+            lo = Math.max(0, l - 1);
+            const toT = Number(vis.to);
+            l = lo; r = dayStartTimes.length - 1;
+            while (l < r) {
+              const mid = (l + r + 1) >> 1;
+              if (dayStartTimes[mid] <= toT) l = mid;
+              else r = mid - 1;
+            }
+            hi = Math.min(dayStartTimes.length - 1, l + 1);
+          }
+          if (hi - lo > 180) return; // Jangan gambar ratusan garis vertikal rapat saat zoom-out penuh (anti lag!)
           ctx.save();
           ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.09)';
           ctx.lineWidth = Math.max(1, Math.round(pr));
           ctx.setLineDash([Math.round(3 * pr), Math.round(4 * pr)]);
-          for (let i = 0; i < dayStartTimes.length; i++) {
+          for (let i = lo; i <= hi; i++) {
             const x = ts.timeToCoordinate(dayStartTimes[i]);
             if (x === null || x < 2 || x > scope.mediaSize.width - 2) continue;
             const bx = Math.round(x * pr) + 0.5;
@@ -1466,23 +1497,25 @@ function mountBrokerChart(candles, snrLevels, positions) {
     S.lwDaySep = daySep;
   }
 
-  const formatted = candles.map((c) => ({
+  const sliceEnd = S.recBtActive ? S.recIdx : S.btActive ? S.btIdx : candles.length;
+  // Saat Live Chart biasa (bukan backtest), render maks 3.000 bar terbaru di kanvas agar scroll & zoom 60 FPS ringan!
+  const maxCanvasBars = S.btActive || S.recBtActive ? 6000 : 3000;
+  const sliceStart = Math.max(0, sliceEnd - maxCanvasBars);
+  const rawSlice = candles.slice(sliceStart, Math.max(1, sliceEnd));
+  const visible = rawSlice.map((c) => ({
     time: Number(c.time),
     open: Number(c.open),
     high: Number(c.high),
     low: Number(c.low),
     close: Number(c.close),
   }));
-
-  const sliceEnd = S.recBtActive ? S.recIdx : S.btActive ? S.btIdx : formatted.length;
-  const visible = formatted.slice(0, Math.max(1, sliceEnd));
   series.setData(visible);
   if (S.lwDaySep) S.lwDaySep.setCandles(visible);
 
-  // Pasang garis Tren EMA 200 (Opsi E3: BUY > EMA200, SELL < EMA200)
+  // Pasang garis Tren EMA 200 (hanya pada window kanvas agar tidak lemot di 130k bar!)
   if (window.TFEngine && visible.length >= 2) {
-    const emaArr = S.btSnrTracker && S.btSnrTracker.ema200 && S.btSnrTracker.ema200.length >= visible.length
-      ? S.btSnrTracker.ema200
+    const emaArr = S.btSnrTracker && S.btSnrTracker.ema200 && S.btSnrTracker.ema200.length >= sliceEnd
+      ? S.btSnrTracker.ema200.subarray(sliceStart, sliceEnd)
       : window.TFEngine.computeEma200Series(visible);
     const emaSer = chart.addLineSeries({
       color: 'rgba(129, 140, 248, 0.72)',
@@ -1508,13 +1541,13 @@ function mountBrokerChart(candles, snrLevels, positions) {
     : (snrLevels || []);
   S.btDynamicSnr = dynamicSnr;
 
-  syncChartOverlays(visible, dynamicSnr, (S.btActive || S.recBtActive) ? S.btOrders : [], positions || [], S.btActive && S.btIdx >= formatted.length);
+  syncChartOverlays(visible, dynamicSnr, (S.btActive || S.recBtActive) ? S.btOrders : [], positions || [], S.btActive && S.btIdx >= candles.length);
 
   // Click directly on chart to pick start candle during Visual Backtest!
   chart.subscribeClick((param) => {
     if (!S.btActive || !param || !param.time) return;
     const clickedTime = Number(param.time);
-    const idx = formatted.findIndex((c) => c.time >= clickedTime);
+    const idx = candles.findIndex((c) => Number(c.time) >= clickedTime);
     if (idx >= 25) {
       stopAllTimers();
       S.btStartIdx = idx + 1;
@@ -1525,11 +1558,19 @@ function mountBrokerChart(candles, snrLevels, positions) {
       S.btRecentSl = [];
       S.btRealizedPnl = 0;
       S.btSeq = 1;
-      const sliced = formatted.slice(0, S.btIdx);
+      const sStart = Math.max(0, S.btIdx - 6000);
+      const sliced = candles.slice(sStart, S.btIdx).map((c) => ({
+        time: Number(c.time),
+        open: Number(c.open),
+        high: Number(c.high),
+        low: Number(c.low),
+        close: Number(c.close),
+      }));
       series.setData(sliced);
+      if (S.lwDaySep) S.lwDaySep.setCandles(sliced);
       if (S.lwEmaSeries && S.btSnrTracker && S.btSnrTracker.ema200) {
         const ep = [];
-        for (let i = 0; i < sliced.length; i++) ep.push({ time: sliced[i].time, value: Number(S.btSnrTracker.ema200[i].toFixed(2)) });
+        for (let i = 0; i < sliced.length; i++) ep.push({ time: sliced[i].time, value: Number(S.btSnrTracker.ema200[sStart + i].toFixed(2)) });
         S.lwEmaSeries.setData(ep);
       }
       S.lastSnrSig = '';
@@ -2157,16 +2198,18 @@ window.btJumpEnd = function () {
         S.btTimer = setTimeout(chunkRun, 0);
       } else {
         S.btPlaying = false;
-        if (S.lwCandleSeries) S.lwCandleSeries.setData(cs);
+        const winStart = Math.max(0, cs.length - 6000);
+        const tail = cs.slice(winStart);
+        if (S.lwCandleSeries) S.lwCandleSeries.setData(tail);
         if (S.lwEmaSeries && S.btSnrTracker && S.btSnrTracker.ema200) {
           const ep = [];
-          for (let i = 0; i < cs.length; i++) ep.push({ time: cs[i].time, value: Number(S.btSnrTracker.ema200[i].toFixed(2)) });
+          for (let i = winStart; i < cs.length; i++) ep.push({ time: cs[i].time, value: Number(S.btSnrTracker.ema200[i].toFixed(2)) });
           S.lwEmaSeries.setData(ep);
         }
         S.lastSnrSig = '';
-        syncChartOverlays(cs, S.btDynamicSnr, S.btOrders, S.execution?.positions || [], true);
+        syncChartOverlays(tail, S.btDynamicSnr, S.btOrders, S.execution?.positions || [], true);
         updateBtUi();
-        toast(`Backtest Opsi E3 selesai seluruh ${cs.length.toLocaleString('id-ID')} bar H1!`);
+        toast(`Backtest selesai seluruh ${cs.length.toLocaleString('id-ID')} bar H1!`);
       }
     };
     chunkRun();
@@ -2571,7 +2614,7 @@ function renderJournalRowsMarkup(filtered, autoLot) {
             </tr>
           </thead>
           <tbody class="divide-y tf-border font-mono-num">
-            ${filtered.slice(0, 300).map((t) => {
+            ${filtered.slice(0, 100).map((t) => {
               const tradeLot = Number(t.lot || autoLot);
               const usd = Number.isFinite(Number(t.pnl)) && Number(t.pnl) !== 0 ? Number(t.pnl) : Number(t.pips || 0) * 10 * tradeLot;
               return `<tr class="hover:bg-[var(--surface-2)]/50">
@@ -2592,7 +2635,7 @@ function renderJournalRowsMarkup(filtered, autoLot) {
 
       <!-- Mobile M-Banking List (dengan Lot) -->
       <div class="md:hidden divide-y tf-border">
-        ${filtered.slice(0, 100).map((t) => {
+        ${filtered.slice(0, 50).map((t) => {
           const tradeLot = Number(t.lot || autoLot);
           const usd = Number.isFinite(Number(t.pnl)) && Number(t.pnl) !== 0 ? Number(t.pnl) : Number(t.pips || 0) * 10 * tradeLot;
           return `<div class="py-2.5 flex items-center justify-between gap-2 text-xs">
@@ -2764,6 +2807,7 @@ async function renderJournalPage(stage, acc) {
         ],
       },
       options: {
+        animation: false,
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
@@ -3200,6 +3244,7 @@ async function renderStatistikPage(stage, acc) {
           datasets: [{ data: eq.map((p) => p.usd ?? p.equity), borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.12)', fill: true, tension: 0.25, pointRadius: 0, pointHoverRadius: 5, pointHoverBackgroundColor: '#10b981', borderWidth: 2 }],
         },
         options: {
+          animation: false,
           responsive: true,
           maintainAspectRatio: false,
           interaction: { mode: 'index', intersect: false },
@@ -3233,7 +3278,7 @@ async function renderStatistikPage(stage, acc) {
           labels: monthly.map((x) => x.month),
           datasets: [{ data: monthly.map((x) => x.netPips), backgroundColor: monthly.map((x) => (x.netPips >= 0 ? '#10b981' : '#f43f5e')), borderRadius: 6 }],
         },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#94a3b8' }, grid: { display: false } }, y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.1)' } } } },
+        options: { animation: false, responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#94a3b8' }, grid: { display: false } }, y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.1)' } } } },
       });
     }
   }
@@ -3842,6 +3887,7 @@ window.saveProfile = async function (e) {
 
 /* ==================== REALTIME LIVE TICK LOOP (1.5s) & BOOTSTRAP ==================== */
 async function pollLiveTick() {
+  if (document.hidden) return;
   const acc = activeAcc();
   if (!acc) return;
   try {
@@ -3910,8 +3956,8 @@ async function boot() {
   try {
     await loadAccounts(false);
     await openPage('chart');
-    // 1. Realtime live tick & candle streamer setiap 1.5 detik (menggerakkan candle live persis MT4/MT5!)
-    setInterval(pollLiveTick, 1500);
+    // 1. Realtime live tick & candle streamer setiap 2.5 detik (halus tanpa membebani scroll/menu!)
+    setInterval(pollLiveTick, 2500);
     // 2. Full account/mode sync setiap 12 detik (termasuk deteksi auto-transition SMART_RECOVERY -> NORMAL)
     setInterval(async () => {
       try {
