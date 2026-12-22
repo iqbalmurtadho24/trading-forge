@@ -839,7 +839,7 @@ async function renderChartPage(stage, acc) {
               </div>
             </div>
             <!-- REKAP HASIL BACKTEST HUD (Hanya muncul saat mode backtest aktif) -->
-            <div id="bt-hud" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 p-2.5 rounded-xl bg-[var(--bg)]/80 border tf-border text-xs">
+            <div id="bt-hud" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 p-2.5 rounded-xl bg-[var(--bg)]/80 border tf-border text-xs">
               ${renderBtHudInner()}
             </div>
             <!-- TABEL JURNAL INPUT BACKTEST REAL-TIME (PENDING / RUNNING / TP / SL / CANCEL 24J) -->
@@ -1568,6 +1568,29 @@ function renderBtHudInner() {
   const avgRrStr = avgRrVal > 0 ? `1:${avgRrVal.toFixed(2)}` : '-';
   const eq = getBtCurrentEquityAndLot();
   const netUsd = Number((eq.realized + eq.floating).toFixed(2));
+  const netPct = eq.baseEq > 0 ? (netUsd / eq.baseEq) * 100 : 0;
+
+  let runEq = eq.baseEq;
+  let peakEq = eq.baseEq;
+  let maxDdPct = 0;
+  let runPips = 0;
+  let peakPips = 0;
+  let maxDdPips = 0;
+  for (let i = 0; i < decidedList.length; i++) {
+    const o = decidedList[i];
+    runEq += Number(o.pnl || 0);
+    if (runEq > peakEq) peakEq = runEq;
+    const dPct = peakEq > 0 ? ((peakEq - runEq) / peakEq) * 100 : 0;
+    if (dPct > maxDdPct) maxDdPct = dPct;
+    runPips += Number(o.pips || 0);
+    if (runPips > peakPips) peakPips = runPips;
+    if (peakPips - runPips > maxDdPips) maxDdPips = peakPips - runPips;
+  }
+  if (eq.equity < peakEq && peakEq > 0) {
+    const fPct = ((peakEq - eq.equity) / peakEq) * 100;
+    if (fPct > maxDdPct) maxDdPct = fPct;
+  }
+
   return `
     <div>
       <div class="tf-text-muted text-[10px]">Equity ${esc(acc?.platform || 'MT')} (Awal ${fmtUsd(eq.baseEq)})</div>
@@ -1581,7 +1604,8 @@ function renderBtHudInner() {
     <div><div class="tf-text-muted text-[10px]">TP / SL / Cancel 24J</div><div class="font-mono-num font-bold text-sm"><span class="text-emerald-400">${tp}</span> / <span class="text-rose-400">${sl}</span> / <span class="text-purple-400">${cancel}</span></div></div>
     <div><div class="tf-text-muted text-[10px]">Rata-rata R:R</div><div class="font-mono-num font-bold text-sm text-amber-400">${avgRrStr}</div></div>
     <div><div class="tf-text-muted text-[10px]">Win Rate &amp; Net Pips</div><div class="font-mono-num font-bold text-sm"><span class="text-emerald-400">${wr}%</span> <span class="${netPips >= 0 ? 'text-sky-400' : 'text-rose-400'}">(${fmtPips(netPips)})</span></div></div>
-    <div><div class="tf-text-muted text-[10px]">Profit / Loss Bersih</div><div class="font-mono-num font-bold text-sm ${netUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtUsd(netUsd, true)}</div></div>`;
+    <div><div class="tf-text-muted text-[10px]">Max Drawdown</div><div class="font-mono-num font-bold text-sm text-rose-400">-${maxDdPct.toFixed(2)}% <span class="text-[10px] tf-text-muted">(-${Math.round(maxDdPips)}p)</span></div></div>
+    <div><div class="tf-text-muted text-[10px]">Profit / Loss Bersih</div><div class="font-mono-num font-bold text-sm ${netUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtUsd(netUsd, true)} <span class="text-[10px] tf-text-muted">(${netPct >= 0 ? '+' : ''}${netPct.toFixed(1)}%)</span></div></div>`;
 }
 
 function makeBtTradeFingerprint(t) {
@@ -2809,7 +2833,7 @@ async function renderStatistikPage(stage, acc) {
       <div class="tf-surface rounded-2xl p-4 space-y-1">
         <div class="text-[11px] tf-text-muted font-semibold">Total Pips &amp; Max Drawdown</div>
         <div class="font-mono-num font-bold text-xl ${(k.netPips || 0) >= 0 ? 'text-sky-400' : 'text-rose-400'}">${fmtPips(k.netPips || 0)}</div>
-        <div class="text-[11px] font-mono-num">Max DD: <strong class="text-rose-400">-${Math.round(k.maxDrawdownPips || 0)}p</strong> (${fmtUsd(-(k.maxDrawdownUsd || 0))})</div>
+        <div class="text-[11px] font-mono-num">Max DD: <strong class="text-rose-400">-${Number(k.maxDrawdownPct || 0).toFixed(2)}%</strong> <span class="tf-text-muted">(-${Math.round(k.maxDrawdownPips || 0)}p / ${fmtUsd(-(k.maxDrawdownUsd || 0))})</span></div>
       </div>
       <div class="tf-surface rounded-2xl p-4 space-y-1">
         <div class="text-[11px] tf-text-muted font-semibold">Avg. Pips / Trade</div>
