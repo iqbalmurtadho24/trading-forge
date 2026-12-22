@@ -931,13 +931,18 @@ async function renderChartPage(stage, acc) {
           </div>
         </div>
 
-        <div class="xl:col-span-6 tf-surface rounded-2xl p-4 space-y-2">
+        <div id="bt-calendar-matrix-card" class="xl:col-span-6 tf-surface rounded-2xl p-4 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="font-heading font-bold flex items-center gap-1.5">
               <i class="bi bi-calendar3 text-emerald-400"></i>
               <span>Rekapan Matriks Pips Kalender (Tahun × Jan–Des)</span>
             </div>
-            <span class="text-[11px] tf-text-muted">Update otomatis real-time saat backtest berjalan</span>
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] tf-text-muted hidden sm:inline">Update real-time</span>
+              <button type="button" data-no-capture="true" onclick="copyPivotMatrixImage(this, 'bt-calendar-matrix-card', 'TradingForge_Matriks_Backtest')" title="Salin gambar tabel penuh ke clipboard (Desktop & HP)" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-400 text-[11px] font-bold cursor-pointer transition">
+                <i class="bi bi-image"></i><span>Copy Gambar</span>
+              </button>
+            </div>
           </div>
           <div id="bt-calendar-matrix" class="overflow-x-auto max-h-80 overflow-y-auto">
             ${renderBtCalendarMatrixInner()}
@@ -3206,13 +3211,18 @@ async function renderStatistikPage(stage, acc) {
 
     ${showCal ? `
       <!-- 8. MATRIKS KINERJA BULANAN PER TAHUN (YEAR × MONTH PIVOT TABLE) -->
-      <div class="tf-surface rounded-2xl p-4 space-y-2.5">
+      <div id="stats-pivot-matrix-card" class="tf-surface rounded-2xl p-4 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 class="font-heading font-bold text-sm">Matriks Kinerja Bulanan per Tahun (Monthly Net Pips Pivot)</h3>
             <p class="text-[11px] tf-text-muted">Distribusi akumulasi pip per bulan kalender Jan–Des beserta YTD dan Grand Total (tahun 4-digit bersih).</p>
           </div>
-          <span class="font-mono-num font-bold text-sm text-emerald-400">Grand Total: ${fmtPips(cal.grandTotal || 0)}</span>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="font-mono-num font-bold text-sm text-emerald-400">Grand Total: ${fmtPips(cal.grandTotal || 0)}</span>
+            <button type="button" data-no-capture="true" onclick="copyPivotMatrixImage(this, 'stats-pivot-matrix-card', 'TradingForge_Matriks_Pips')" title="Salin gambar tabel penuh ke clipboard (siap paste di WA, Telegram, dll — Desktop & HP)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-400 text-xs font-bold cursor-pointer transition">
+              <i class="bi bi-image"></i><span>Copy Gambar</span>
+            </button>
+          </div>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs font-mono-num">
@@ -4025,6 +4035,250 @@ async function pollLiveTick() {
     }
   } catch {}
 }
+
+/* ==================== COPY GAMBAR MATRIKS PENUH (DESKTOP & HP • ALA SIM-ARROHMAH) ==================== */
+window.copyPivotMatrixImage = async function (btnEl, targetId, filePrefix) {
+  const targetEl = document.getElementById(targetId || 'stats-pivot-matrix-card');
+  if (!targetEl) {
+    toast('Tabel matriks tidak ditemukan.', true);
+    return;
+  }
+  if (typeof window.html2canvas !== 'function') {
+    toast('Library gambar belum siap, coba 1 detik lagi.', true);
+    return;
+  }
+
+  const origHtml = btnEl ? (btnEl.getAttribute('data-orig-html') || btnEl.innerHTML) : '';
+  if (btnEl) {
+    if (!btnEl.getAttribute('data-orig-html')) btnEl.setAttribute('data-orig-html', origHtml);
+    if (btnEl._tfRestoreTimer) {
+      clearTimeout(btnEl._tfRestoreTimer);
+      btnEl._tfRestoreTimer = null;
+    }
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<i class="bi bi-arrow-repeat animate-spin"></i><span>Menyalin...</span>';
+  }
+
+  const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+  const bgColor = isDark ? '#0f172a' : '#ffffff';
+  const borderColor = isDark ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.12)';
+
+  const renderFullMatrixBlob = async () => {
+    // Tunggu 1 frame agar indikator "Menyalin..." tampil halus
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+    // Buat panggung offscreen lebar desktop (>= 1160px) agar di HP sekalipun tabel tercapture PENUH tanpa terpotong!
+    const host = document.createElement('div');
+    host.id = 'tf-matrix-capture-host';
+    host.style.cssText = [
+      'position:fixed',
+      'left:-99999px',
+      'top:0',
+      'width:1180px',
+      'padding:0',
+      'margin:0',
+      'z-index:-1',
+      'pointer-events:none',
+      `background:${bgColor}`,
+    ].join(';');
+
+    const clone = targetEl.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.querySelectorAll('[data-no-capture="true"]').forEach((el) => el.remove());
+
+    clone.style.setProperty('width', '100%', 'important');
+    clone.style.setProperty('max-width', 'none', 'important');
+    clone.style.setProperty('overflow', 'visible', 'important');
+    clone.style.setProperty('background', bgColor, 'important');
+    clone.style.setProperty('padding', '20px 24px', 'important');
+    clone.style.setProperty('border-radius', '16px', 'important');
+    clone.style.setProperty('border', `1px solid ${borderColor}`, 'important');
+    clone.style.setProperty('box-shadow', 'none', 'important');
+
+    // Buka semua scroll horizontal & vertikal (penting untuk HP & box backtest max-h-80!)
+    clone.querySelectorAll('.overflow-x-auto, .overflow-y-auto, .max-h-80').forEach((wrap) => {
+      wrap.style.setProperty('overflow', 'visible', 'important');
+      wrap.style.setProperty('max-height', 'none', 'important');
+      wrap.style.setProperty('height', 'auto', 'important');
+      wrap.style.setProperty('width', '100%', 'important');
+    });
+
+    // Nonaktifkan sticky thead/tfoot agar urutan baris & TOTAL 100% utuh di gambar
+    clone.querySelectorAll('thead, tfoot').forEach((sec) => {
+      sec.style.setProperty('position', 'static', 'important');
+    });
+    clone.querySelectorAll('table').forEach((tbl) => {
+      tbl.style.setProperty('width', '100%', 'important');
+      tbl.style.setProperty('table-layout', 'auto', 'important');
+    });
+    clone.querySelectorAll('th, td').forEach((cell) => {
+      cell.style.setProperty('white-space', 'nowrap', 'important');
+    });
+
+    // Tambahkan footer stempel info TradingForge yang rapi di bawah tabel hasil gambar
+    const acc = activeAcc();
+    const accLabel = acc ? `${acc.label || acc.platform}${acc.login ? ' #' + acc.login : ''}` : 'XAUUSD';
+    const nowStr = new Date().toLocaleString('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const footer = document.createElement('div');
+    footer.style.cssText = [
+      'margin-top:14px',
+      'padding-top:10px',
+      `border-top:1px dashed ${borderColor}`,
+      'display:flex',
+      'justify-content:space-between',
+      'align-items:center',
+      'font-size:11px',
+      `color:${isDark ? '#94a3b8' : '#475569'}`,
+      'font-family:Inter,system-ui,sans-serif',
+    ].join(';');
+    footer.innerHTML =
+      `<span><strong style="color:#f59e0b">TradingForge v4</strong> • XAUUSD H1 (SOP S6-PRO • Margin Used Flat 2%)</span>` +
+      `<span>Akun: <strong>${esc(accLabel)}</strong> • ${esc(nowStr)} WIB</span>`;
+    clone.appendChild(footer);
+
+    host.appendChild(clone);
+    document.body.appendChild(host);
+
+    try {
+      // Pastikan lebar host menyesuaikan lebar penuh tabel bila tabel melebihi 1180px
+      const innerTbl = clone.querySelector('table');
+      const neededW = Math.max(1180, innerTbl ? Math.ceil(innerTbl.scrollWidth) + 56 : 1180);
+      host.style.width = `${neededW}px`;
+      const fullW = Math.ceil(clone.scrollWidth);
+      const fullH = Math.ceil(clone.scrollHeight);
+
+      const canvas = await window.html2canvas(clone, {
+        scale: 2,
+        width: fullW,
+        height: fullH,
+        windowWidth: fullW + 40,
+        windowHeight: fullH + 40,
+        scrollX: 0,
+        scrollY: 0,
+        backgroundColor: bgColor,
+        useCORS: true,
+        logging: false,
+        removeContainer: true,
+      });
+
+      window.__lastMatrixCopyMeta = {
+        cssWidth: fullW,
+        cssHeight: fullH,
+        pixelWidth: canvas.width,
+        pixelHeight: canvas.height,
+        viewportWidth: window.innerWidth,
+      };
+
+      return await new Promise((resolve, reject) => {
+        try {
+          canvas.toBlob((b) => {
+            if (!b) reject(new Error('Gagal menghasilkan gambar PNG.'));
+            else resolve(b);
+          }, 'image/png');
+        } catch (err) {
+          reject(err);
+        }
+      });
+    } finally {
+      if (host.parentNode) host.parentNode.removeChild(host);
+    }
+  };
+
+  let copiedOk = false;
+  try {
+    let blob = null;
+    const canClipboardImg = Boolean(
+      navigator.clipboard &&
+      typeof navigator.clipboard.write === 'function' &&
+      typeof window.ClipboardItem === 'function'
+    );
+
+    if (canClipboardImg) {
+      // 1. Prioritas Safari/iOS/Android Chrome: passing Promise<Blob> langsung di dalam gesture klik!
+      const blobPromise = renderFullMatrixBlob().then((b) => {
+        blob = b;
+        return b;
+      });
+      try {
+        await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blobPromise })]);
+        copiedOk = true;
+      } catch (_promiseClipErr) {
+        // 2. Fallback browser yang hanya menerima resolved Blob di ClipboardItem
+        if (!blob) blob = await blobPromise;
+        try {
+          await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+          copiedOk = true;
+        } catch (_blobClipErr) {
+          copiedOk = false;
+        }
+      }
+    } else {
+      blob = await renderFullMatrixBlob();
+    }
+
+    if (copiedOk) {
+      toast('Gambar Matriks tersalin penuh! Siap paste (Ctrl+V / Tempel di WA).');
+    } else if (blob) {
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+      const fname = `${filePrefix || 'TradingForge_Matriks_Pips'}_${stamp}.png`;
+      let shared = false;
+      // 3. Fallback HP (non-HTTPS LAN): Web Share Sheet langsung ke WA/Telegram jika tersedia
+      try {
+        const pngFile = new File([blob], fname, { type: 'image/png' });
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [pngFile] })) {
+          await navigator.share({
+            files: [pngFile],
+            title: 'Matriks Kinerja Bulanan TradingForge',
+          });
+          shared = true;
+          copiedOk = true;
+          toast('Gambar Matriks penuh siap dibagikan!');
+        }
+      } catch (shareErr) {
+        if (shareErr && shareErr.name === 'AbortError') {
+          shared = true;
+        }
+      }
+      // 4. Fallback terakhir: otomatis unduh PNG resolusi penuh
+      if (!shared) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => {
+          try { URL.revokeObjectURL(url); } catch {}
+        }, 1500);
+        toast(`Gambar penuh terunduh (${fname}) — siap kirim/paste.`);
+      }
+    }
+  } catch (err) {
+    console.error('Copy gambar matriks gagal:', err);
+    toast(`Gagal menyalin gambar: ${err?.message || err}`, true);
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      if (copiedOk) {
+        btnEl.innerHTML = '<i class="bi bi-check-lg"></i><span>Tersalin</span>';
+        btnEl._tfRestoreTimer = setTimeout(() => {
+          btnEl.innerHTML = origHtml;
+          btnEl._tfRestoreTimer = null;
+        }, 1600);
+      } else {
+        btnEl.innerHTML = origHtml;
+      }
+    }
+  }
+};
 
 async function boot() {
   try {
