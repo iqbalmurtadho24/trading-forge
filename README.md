@@ -22,24 +22,25 @@ Kebanyakan bot/dashboard trading gagal di akun real karena **backtest penuh look
 
 **TradingForge v4** dirancang dari nol sebagai **terminal eksekusi & analitik XAUUSD H1 yang mandiri, terukur, dan disiplin**:
 
-- 🔒 **SOP Paten F6-B (`ForgeSNR Matrix Protocol™` — Momentum SNR + Daily Range ADR-14 • 100% Live = Backtest)**: Semua parameter inti terkunci permanen & dieksekusi dengan rumus identik bit-for-bit pada **Visual Backtest H1** maupun **Live Auto-Entry MT4/MT5** (Zero Look-Ahead `C+1`, hanya mengevaluasi candle H1 yang baru tutup):
-  - **Timeframe Baku `H1`**, deteksi otomatis **Support & Resistance (Ekor & Body, Lookback 700 Bar)** + **Triple EMA Alignment & Slope** (*BUY: Close > EMA 20, 50, 200 dengan slope EMA200 24H & EMA50 12H naik; SELL kebalikannya*) + **RSI(14) Momentum Searah** (*BUY 55–78 / SELL 22–45*).
-  - **Konfirmasi Candlestick Wajib di SNR:** Candle searah order dengan **Strong Close ≥ 65%** + Rejection Wick ≥ 35%, Pin Bar/Hammer/Shooting Star, Engulfing, atau Retest RBS/SBR (toleransi sentuh adaptif terhadap **Daily Range 14 Hari `ADR-14`**) — maksimal **2 posisi dengan arah berbeda (1 BUY + 1 SELL)**.
-  - **SL & TP Dinamis Mengikuti Garis SNR + Daily Range (`R:R` Tidak Flat `1:1.00–1:3.00`, Cap `1.00 ADR-14`, Plafon TP & SL `≤ $50.00 / 500 pips`):** otomatis menyesuaikan era volatilitas emas (`$6/hari` di 2004 hingga `$100/hari` di 2026), dan begitu order terjemput (`RUNNING`), **tidak ada Breakeven, trailing stop, atau geser TP/SL**.
-  - **Expired Pending 24 Jam, Skip Hari Jumat (UTC), Jeda News Overlap (`12:00–15:59 UTC` / `19:00–22:59 WIB`), Cooldown SL 48 Jam** + **Auto-Sizing Margin Used 3% (`No Martingale`, seragam di Live, Visual Backtest & Smart Recovery)**.
+- 🔒 **SOP Paten `S6-PRO` (`ForgeSNR Matrix Protocol™` — High-Pips & Loss-Minimized Multi-Layer Engine • 100% Live = Backtest = Smart Recovery)**: Semua parameter inti terkunci permanen & dieksekusi dengan rumus identik *bit-for-bit* pada **Visual Backtest H1**, **Smart Recovery**, maupun **Live Auto-Entry MT4/MT5** (*Zero Look-Ahead `C+1`*, hanya mengevaluasi candle H1 yang baru tutup):
+  - **Layer 1A — Sniper Utama (`SNR 700 Bar` H1):** Deteksi otomatis **Support & Resistance (Ekor & Body)** + **Triple EMA Alignment & Slope** (*EMA 20/50/200 + Slope EMA200 24H & EMA50 12H*) + **Daily Macro Confluence `EMA 480`** + **RSI(14) Searah** (*BUY 55–78 / SELL 22–45*) + **Candle Searah Strong Close ≥ 65%** + Pin Bar/Engulfing/RBS-SBR (TP Cap `1.00 ADR`).
+  - **Layer 1B — Impulsive Macro Pullback (`EMA 20`):** Menangkap akselerasi tren makro penuh (*EMA 20/50/200+Slope + Daily EMA 480*) saat *retest* `EMA 20` dengan *candle* impulsif **Range ≥ 0,35 ADR** & **Body ≥ 40%**, Strong Close ≥ 65%, RSI `55–75 / 25–45` (TP Cap `0.75 ADR`).
+  - **Layer 2 — Mayor Flip Institutional (`SNR 1.500 Bar`):** Khusus level **Flip RBS/SBR** di SNR Mayor `1.500 Bar` + Strong Close ≥ 65% + **Wajib Searah `EMA 200` & `EMA 50`** + RSI `50–80 / 20–50` (TP Cap `0.65 ADR`).
+  - **Layer 3 — Smart Monthly Continuity (`100% Bulan Terisi`):** Tidur total bila bulan berjalan sudah ada transaksi dari L1/L2; baru aktif otomatis mulai **tanggal ≥ 10** jika bulan UTC berjalan masih 0 transaksi (`SNR 700/350` searah `EMA 50`, fallback `EMA 20/50` tgl ≥ 16, TP Cap `0.70 ADR`).
+  - **Pemangkas Loss & Risk Management Paten:** Plafon **SL Maksimal `$30.00` (`300 pips`)**, **TP Dinamis hingga `$50.00` (`500 pips`, R:R `1:1.00–1:3.00`)**, **Circuit-Breaker Global: 2 SL Beruntun → Jeda 24 Jam**, Expired Pending 24 Jam, Skip Hari Jumat (UTC), Jeda News Overlap (`12:00–15:59 UTC` / `19:00–22:59 WIB`), Cooldown SL 48 Jam per level SNR, **Strict Fixed TP/SL** tanpa BE/trailing saat *running*, serta **Lot Baku Margin Used Flat 2%** (`No Martingale`, seragam L1–L3 di Live, Backtest & Smart Recovery).
 - 🎬 **Visual Backtest Interaktif `1x – 100x` (Zero Look-Ahead Bias)**:
-  - Putar ulang hingga **130.969+ candle H1 (`2004–2026` / 22,5 tahun penuh)** langsung di chart TradingView Lightweight Charts dengan tombol **`-` / `+`** + slider kecepatan `1x–100x`, pilih candle awal langsung dengan klik di chart, **engine O(1) super ringan (~1,7 detik untuk 22,5 tahun) tanpa lag & tanpa 1 bar pun terlewat**.
+  - Putar ulang hingga **130.986+ candle H1 (`2004–2026` / 23 tahun penuh)** langsung di chart TradingView Lightweight Charts dengan tombol **`-` / `+`** + slider kecepatan `1x–100x`, pilih candle awal langsung dengan klik di chart, lengkap dengan **Tabel Jurnal Preview + Rekapan Matriks Pips Kalender (Tahun × Jan–Des)** berdampingan secara real-time.
   - **Anti-Duplikat Cerdas vs Jurnal:** transaksi yang sudah tersimpan di Jurnal otomatis ditandai `✓ DI JURNAL`, dan tombol **Simpan** otomatis nonaktif jika tidak ada data baru.
 - 🗂️ **Dual Chart Architecture — Chart Broker vs Database Chart Internal (Auto-Update Otomatis)**:
   - **Chart Broker (`broker_charts`):** terisolasi penuh per akun MT4/MT5, mengikuti feed harga, spread, dan candle H1 asli masing-masing broker secara real-time. Jika akun MT4/MT5 dihapus, seluruh data `broker_charts` milik akun tersebut **otomatis terhapus bersih** (dan kembali terisi otomatis bila akun broker dikoneksikan ulang).
-  - **Database Chart Internal (`internal_charts` — tab `DB Internal Chart` di paling kiri):** penyimpanan data historis multi-pair mandiri (**130.976+ bar H1 XAUUSD 2004–2026** + sync **`dukascopy-node`** / Yahoo Finance / upload CSV-JSON) yang **terhubung ke feed harga spot realtime setiap 4 detik** (*Gold-API Spot Live* / *Yahoo Live* / *Broker Mirror*). Meski **0 akun MT4/MT5 terkoneksi**, chart tetap bergerak live, mengeksekusi simulasi order virtual (`PENDING → RUNNING → TP/SL`), dan **aktif mengirim sinyal otomatis SOP Paten F6-B ke WhatsApp & Telegram**.
+  - **Database Chart Internal (`internal_charts` — tab `DB Internal Chart` di paling kiri):** penyimpanan data historis multi-pair mandiri (**130.986+ bar H1 XAUUSD 2004–2026** + sync **`dukascopy-node`** / Yahoo Finance / upload CSV-JSON) yang **terhubung ke feed harga spot realtime** (*Gold-API Spot Live* / *Yahoo Live* / *Broker Mirror*). Meski **0 akun MT4/MT5 terkoneksi**, chart tetap bergerak live, mengeksekusi simulasi order virtual (`PENDING → RUNNING → TP/SL`), dan **aktif mengirim sinyal otomatis SOP Paten `S6-PRO` ke WhatsApp & Telegram**.
   - **Auto-Append / Bertambah Sendiri di Kedua Chart:** baik **Chart Broker** maupun **Database Chart Internal** otomatis bertambah & memperbarui bar H1 terbaru secara kontinu — dari live tick/bar EA MT4/MT5 secara real-time maupun melalui **Worker Cron otomatis tiap jam** (Dukascopy / Yahoo Finance) untuk Database Chart Internal bahkan saat broker sedang offline.
 - 🛟 **Smart Recovery Auto-Transition**:
   - Memisahkan otomatis posisi **PENOLONG TF** vs posisi **LUAR TF (manual/EA lain)**, menyedot posisi floating ke chart, lalu otomatis kembali ke **MODE NORMAL** begitu seluruh posisi luar tertutup (`0` tersisa).
 - 🖥️ **Multi-Akun MT4 & MT5 + Global Kill-Switch**:
   - Kelola banyak akun MT4 & MT5 sekaligus lewat **NavTab Akun**, kontrol **Eksekusi ON/OFF** per akun, **Pause Semua (Kill-Switch)**, dan **100% kompatibel dengan EA lama** melalui adapter `/api.php`.
-- 📊 **Jurnal Transaksi & Dashboard Statistik Lengkap**:
-  - Filter `<select>` instan (**Periode, Tipe, Level SNR, Hasil**) + kolom **Lot** + kurva performa bertanggal (Pips & Saldo USD) + 12 KPI, Consecutive Win/Loss Breakdown, Yearly Summary, Monthly Summary, hingga **Matriks Pips Kalender (Tahun × Jan–Des + YTD)**.
+- 📊 **Jurnal Transaksi, Dashboard Statistik & Copy Gambar Penuh (Desktop & HP)**:
+  - Filter `<select>` instan (**Periode, Tipe, Level SNR, Hasil**) + kolom **Lot** + kurva performa bertanggal (Pips & Saldo USD) + 12 KPI, Max Drawdown %, Consecutive Win/Loss Breakdown, Yearly Summary, Monthly Summary, hingga **Matriks Kinerja Bulanan per Tahun (`Jan–Des + YTD`)** lengkap dengan tombol **Copy Gambar** (menghasilkan PNG resolusi penuh 2x tanpa terpotong di Komputer maupun HP, siap paste langsung ke WhatsApp/Telegram).
 - 📲 **Notifikasi WhatsApp (Fonnte) & Telegram Khusus Per Akun (Hanya 6 Event Order)**:
   - Terisolasi per akun MetaTrader dan **hanya mengirim 6 status order baku** (*Pending Order, Aktif/Running, Kena TP, Kena SL, Expired, Cancel Manual*) — nol spam error/offline!
 
@@ -64,7 +65,7 @@ Exp    : 24 Jam (Rabu, 23 Des 2026 • 01:13 WIB)
 
 Lot    : *2.00 Lot*
 R:R    : *1:2.00*
-Risiko : 3.00%
+Risiko : 2.00%
 Untung : *+$6,000.00*
 Rugi   : -$3,000.00
 ━━━━━━━━━━━━━━━━━━━━
@@ -84,7 +85,7 @@ TradingForge v4 memisahkan penyimpanan data grafik menjadi **2 lapisan independe
 | :--- | :--- | :--- |
 | **Lokasi di UI** | Tab akun masing-masing (`MT4` / `MT5`) | Tab **`DB Internal Chart`** & menu **Database Chart** |
 | **Sumber Data** | Feed candle H1 & tick live asli dari EA MT4/MT5 atau Bridge | Dataset historis internet (**Dukascopy `dukascopy-node`**, Yahoo Finance, & upload CSV/JSON/JSONL) + mirror bar live terbaru |
-| **Rentang Default** | Seluruh candle H1 yang disinkronkan dari broker | **Semua `130.969+` Bar H1 XAUUSD (`11 Jun 2004 → sekarang`)** + bisa pilih rentang cepat (`35K` / `15K` / `5K`) |
+| **Rentang Default** | Seluruh candle H1 yang disinkronkan dari broker | **Semua `130.986+` Bar H1 XAUUSD (`11 Jun 2004 → sekarang`)** + bisa pilih rentang cepat (`35K` / `15K` / `5K` / `3K`) |
 | **Auto-Update / Bertambah Sendiri** | **Real-time setiap detik & setiap tutup candle H1** otomatis dari heartbeat/sync EA MT4/MT5 | **Otomatis bertambah sendiri** lewat 2 jalur: (1) auto-append bar H1 terbaru dari live feed broker aktif, dan (2) **Cron otomatis setiap jam (`:02`)** dari Dukascopy/Yahoo Finance meski tidak ada broker terkoneksi |
 | **Jika Akun MT4/MT5 Dihapus** | **Dibersihkan 100% total** untuk akun yang dihapus (akan terisi baru lagi saat koneksi ulang) | **Tetap aman & utuh** — tidak terpengaruh penghapusan akun broker |
 | **Kegunaan Utama** | Eksekusi live akun real/demo, Smart Recovery, & akurasi spread broker | Visual Backtest jangka panjang (22+ tahun), riset multi-pair, & simulasi Open Posisi tanpa perlu akun MT4/MT5 |
@@ -201,12 +202,12 @@ Tolong deploy aplikasi TradingForge v4 dari GitHub https://github.com/iqbalmurta
 5. Laporkan URL Dashboard, URL Endpoint EA (/api.php), dan status service (systemd/docker).
 ```
 
-### Deploy via Docker Compose di Panel Hostinger MCP (`VPS_createNewProjectV1`)
-Jika Anda ingin deploy langsung melalui **Docker Manager Hostinger MCP** tanpa SSH:
+### Deploy via Docker Compose di Panel Hostinger MCP (`vps_docker_create`)
+Jika Anda ingin deploy langsung melalui **Docker Manager Hostinger MCP** tanpa SSH (otomatis terhubung ke Traefik SSL tanpa mengganggu aplikasi VPS lain):
 - **Project Name:** `trading-forge`
-- **Repository / Compose Source:** `https://github.com/iqbalmurtadho24/trading-forge` (menggunakan `docker-compose.yml` di root repo)
-- **Port:** `8000:8000`
-- **Volume Persisten:** `./data:/app/data` (database SQLite WAL aman meski container di-rebuild/restart)
+- **Image:** `node:24-alpine` (otomatis *clone/pull* repo `https://github.com/iqbalmurtadho24/trading-forge.git` ke `/app/src`, `npm install --include=dev`, `npm run build`, dan menjalankan server standalone di port `8000`)
+- **Volume Persisten:** `trading_forge_data:/data` (`DB_PATH=/data/trading-forge.sqlite` aman meski container di-rebuild/restart)
+- **Routing SSL Otomatis (Traefik):** `https://trading-forge.srv1125423.hstgr.cloud` pada network `root_default` (`mytlschallenge`)
 
 ---
 
