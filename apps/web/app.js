@@ -423,6 +423,10 @@ async function loadAccounts(silent = false) {
   const data = await api('/api/v1/accounts');
   S.accounts = data.accounts || [];
   S.internalAccount = data.internalAccount || null;
+  if (S.internalAccount && Number(S.internalAccount.equity || S.internalAccount.balance) >= 100) {
+    S.btInternalStartEquity = Number(S.internalAccount.equity || S.internalAccount.balance);
+    try { localStorage.setItem('tf_internal_bt_equity', String(S.btInternalStartEquity)); } catch {}
+  }
   S.chartDbPairs = data.chartDbPairs || [];
   S.globalKillSwitch = Boolean(data.globalKillSwitch);
   S.patenRules = data.patenRules || S.patenRules;
@@ -1978,11 +1982,14 @@ function stepBacktestEngine(allCandles, endIdx) {
   }
 }
 
+let _eqSyncTimer = null;
 window.btPreviewInternalEquity = function (val) {
   const num = Number(val);
   if (Number.isFinite(num) && num >= 100) {
     S.btInternalStartEquity = num;
     try { localStorage.setItem('tf_internal_bt_equity', String(num)); } catch {}
+    if (_eqSyncTimer) clearTimeout(_eqSyncTimer);
+    _eqSyncTimer = setTimeout(() => { window.btSyncInternalEquity(num); }, 300);
   }
 };
 

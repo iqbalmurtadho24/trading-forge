@@ -490,8 +490,11 @@ export function computeFullAnalytics(trades: TradeRecord[], initialCapital = 500
     const closed = list.filter((t) => t.result === 'TP' || t.result === 'SL' || t.status === 'CLOSED_TP' || t.status === 'CLOSED_SL');
     const effLot = lotOverride && Number.isFinite(lotOverride) ? lotOverride : PATEN_RULES.defaultLotSize;
     const pipDollarFactor = effLot * 10; // XAUUSD: 1.00 lot = $10/pip (0.10 lot = $1/pip)
-    const pnlOf = (t: TradeRecord) =>
-      Number.isFinite(Number(t.pips)) ? Number(t.pips) * pipDollarFactor : Number(t.pnl || 0);
+    const hasActualPnl = closed.some((t) => Math.abs(Number(t.pnl || 0)) > 0);
+    const pnlOf = (t: TradeRecord) => {
+      if (hasActualPnl && Number.isFinite(Number(t.pnl))) return Number(t.pnl);
+      return Number.isFinite(Number(t.pips)) ? Number(t.pips) * pipDollarFactor : Number(t.pnl || 0);
+    };
 
     const wins = closed.filter((t) => t.result === 'TP' || (pnlOf(t) > 0 && t.result !== 'SL'));
     const losses = closed.filter((t) => t.result === 'SL' || pnlOf(t) < 0);
@@ -507,10 +510,10 @@ export function computeFullAnalytics(trades: TradeRecord[], initialCapital = 500
     const chrono = [...closed].sort((a, b) => (a.entryTime || 0) - (b.entryTime || 0));
     let curPips = 0, peakPips = 0, maxDdPips = 0;
     let curBal = initialCapital, peakBal = initialCapital, maxDdPct = 0, maxDdUsd = 0;
-    let curW = 0, curWPips = 0, maxW = 0, maxWPips = 0;
-    let curL = 0, curLPips = 0, maxL = 0, maxLPips = 0;
-    const winRuns: Array<{ count: number; pips: number }> = [];
-    const lossRuns: Array<{ count: number; pips: number }> = [];
+    let curW = 0, curWPips = 0, curWUsd = 0, maxW = 0, maxWPips = 0;
+    let curL = 0, curLPips = 0, curLUsd = 0, maxL = 0, maxLPips = 0;
+    const winRuns: Array<{ count: number; pips: number; usd: number }> = [];
+    const lossRuns: Array<{ count: number; pips: number; usd: number }> = [];
     const winStreaks: Record<number, number> = {};
     const lossStreaks: Record<number, number> = {};
     let totalDurSec = 0;
@@ -582,18 +585,18 @@ export function computeFullAnalytics(trades: TradeRecord[], initialCapital = 500
       if (isW) {
         if (curL > 0) {
           lossStreaks[curL] = (lossStreaks[curL] || 0) + 1;
-          lossRuns.push({ count: curL, pips: curLPips });
-          curL = 0; curLPips = 0;
+          lossRuns.push({ count: curL, pips: curLPips, usd: curLUsd });
+          curL = 0; curLPips = 0; curLUsd = 0;
         }
-        curW++; curWPips += p;
+        curW++; curWPips += p; curWUsd += u;
         if (curW > maxW) { maxW = curW; maxWPips = curWPips; }
       } else if (isL) {
         if (curW > 0) {
           winStreaks[curW] = (winStreaks[curW] || 0) + 1;
-          winRuns.push({ count: curW, pips: curWPips });
-          curW = 0; curWPips = 0;
+          winRuns.push({ count: curW, pips: curWPips, usd: curWUsd });
+          curW = 0; curWPips = 0; curWUsd = 0;
         }
-        curL++; curLPips += p;
+        curL++; curLPips += p; curLUsd += u;
         if (curL > maxL) { maxL = curL; maxLPips = curLPips; }
       }
       const roundedPips = Number(curPips.toFixed(1));
@@ -611,16 +614,17 @@ export function computeFullAnalytics(trades: TradeRecord[], initialCapital = 500
         result: String(t.result || ''),
       });
     });
-    if (curW > 0) { winStreaks[curW] = (winStreaks[curW] || 0) + 1; winRuns.push({ count: curW, pips: curWPips }); }
-    if (curL > 0) { lossStreaks[curL] = (lossStreaks[curL] || 0) + 1; lossRuns.push({ count: curL, pips: curLPips }); }
+    if (curW > 0) { winStreaks[curW] = (winStreaks[curW] || 0) + 1; winRuns.push({ count: curW, pips: curWPips, usd: curWUsd }); }
+    if (curL > 0) { lossStreaks[curL] = (lossStreaks[curL] || 0) + 1; lossRuns.push({ count: curL, pips: curLPips, usd: curLUsd }); }
 
-    const buildStreakBreakdown = (runs: Array<{ count: number; pips: number }>) => {
-      const m = new Map<number, { occurrences: number; totalPips: number }>();
+    const buildStreakBreakdown = (runs: Array<{ count: number; pips: number; usd: number }>) => {
+      const m = new Map<number, { occurrences: number; totalPips: number; totalUsd: number }>();
       for (const r of runs) {
         if (r.count < 2) continue;
-        const cur = m.get(r.count) || { occurrences: 0, totalPips: 0 };
+        const cur = m.get(r.count) || { occurrences: 0, totalPips: 0, totalUsd: 0 };
         cur.occurrences++;
         cur.totalPips += r.pips;
+        cur.totalUsd += r.usd;
         m.set(r.count, cur);
       }
       return Array.from(m.entries())
@@ -630,7 +634,7 @@ export function computeFullAnalytics(trades: TradeRecord[], initialCapital = 500
           streakCount,
           occurrences: v.occurrences,
           totalPips: Number(v.totalPips.toFixed(1)),
-          profitUsd: Number((v.totalPips * pipDollarFactor).toFixed(2)),
+          profitUsd: Number(v.totalUsd.toFixed(2)),
         }));
     };
 

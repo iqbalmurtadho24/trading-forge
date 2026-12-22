@@ -463,6 +463,7 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
     if (isInternal && body.initialEquity !== undefined) {
       const nextEq = Math.max(100, Number(body.initialEquity) || 10000);
       const floating = positions.reduce((s, p) => s + Number((p as Record<string, any>).profit || 0), 0);
+      setSetting(db, 'internal_bt_initial_equity', nextEq);
       db.prepare('UPDATE mt_accounts SET balance = ?, equity = ?, execution_enabled = ?, recovery_enabled = ?, operation_mode = ? WHERE id = ?').run(
         nextEq,
         Number((nextEq + floating).toFixed(2)),
@@ -1017,7 +1018,9 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
       | undefined;
     const accEquity = Number(acc?.equity || acc?.balance || PATEN_RULES.defaultInitialCapital);
     const accLeverage = Number(acc?.leverage || 100);
-    const initialCapital = q.modal ? Number(q.modal) : accEquity;
+    const isInternal = accountId === 'acc_internal_sim';
+    const internalStartEq = isInternal ? getSetting<number>(db, 'internal_bt_initial_equity', accEquity) : accEquity;
+    const initialCapital = q.modal ? Number(q.modal) : (isInternal && internalStartEq >= 100 ? internalStartEq : accEquity);
     const lot = q.lot
       ? Number(q.lot)
       : calculateMarginUsedLot(initialCapital, accLeverage, PATEN_RULES.marginRiskPercent);
@@ -1352,6 +1355,12 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
     const lotSize = Number(b.lotSize || PATEN_RULES.defaultLotSize);
     const now = Math.floor(Date.now() / 1000);
     const runId = `bt_${now}_${Math.random().toString(16).slice(2, 5)}`;
+
+    if (accountId === 'acc_internal_sim' && Number(b.initialCapital) >= 100) {
+      const initEq = Number(b.initialCapital);
+      setSetting(db, 'internal_bt_initial_equity', initEq);
+      db.prepare("UPDATE mt_accounts SET balance = ?, equity = ? WHERE id = 'acc_internal_sim'").run(initEq, initEq);
+    }
 
     const maxRow = db.prepare('SELECT COALESCE(MAX(trade_no), 0) as m FROM trades WHERE account_id = ?').get(accountId) as { m: number };
     let nextNo = Number(maxRow?.m || 0) + 1;
