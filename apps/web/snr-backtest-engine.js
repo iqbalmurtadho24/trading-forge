@@ -8,11 +8,11 @@
   const MAX_DYNAMIC_RR = 3.0;  // Rentang RR dinamis: 1:1.00 .. 1:3.00 mengikuti garis SNR & Daily Range
   const TP_ADR_MULT = 1.0;
   const FALLBACK_TP_ADR_MULT = 0.65;
-  const MARGIN_RISK_PERCENT = 3.0;
-  const STANDARD_RISK_PERCENT = 3.0;  // S6 Layer 1 Standar: Fixed Risk 3.0% equity per SL
-  const APLUS_RISK_PERCENT = 4.5;     // S6 Layer 1 Grade A+: Fixed Risk 4.5% equity per SL
-  const APLUS_MIN_RR = 1.5;           // Grade A+ jalur Full EMA Stack wajib RR >= 1:1.5
-  const MAX_RISK_MARGIN_PERCENT = 15.0; // Plafon margin aman maks 15% equity per order
+  const MARGIN_RISK_PERCENT = 2.0;    // Teori Margin Used Flat 2% (seragam L1, L2, L3)
+  const STANDARD_RISK_PERCENT = 2.0;  // Margin Used Flat 2%
+  const APLUS_RISK_PERCENT = 2.0;     // Margin Used Flat 2%
+  const APLUS_MIN_RR = 1.5;           // Identifikasi label Grade A+ jalur Full EMA Stack
+  const MAX_RISK_MARGIN_PERCENT = 2.0; // Plafon Margin Used Flat 2%
   const MAX_SAME_DIR_POSITIONS = 2;   // Maks 2 posisi searah di level SNR berbeda
   const MAX_TOTAL_ACTIVE_POSITIONS = 3; // Maks 3 posisi aktif total lintas arah
   const MIN_SAME_DIR_PRICE_GAP_ADR = 0.35; // Jarak minimal antar posisi searah (>= max($3, 0.35 ADR))
@@ -24,7 +24,7 @@
   const L2_RSI_BUY_MAX = 80;
   const L2_RSI_SELL_MIN = 20;
   const L2_RSI_SELL_MAX = 50;
-  const L2_RISK_PERCENT = 2.5;
+  const L2_RISK_PERCENT = 2.0;
   const L2_TP_ADR_MULT = 0.65;
   const L2_FALLBACK_TP_ADR_MULT = 0.50;
   const L2_MAX_SAME_DIR = 1;
@@ -35,7 +35,7 @@
   const L3_FALLBACK_DAY = 16;
   const L3_STRONG_CLOSE_RATIO = 0.60;
   const L3_FALLBACK_STRONG_CLOSE_RATIO = 0.65;
-  const L3_RISK_PERCENT = 1.0;
+  const L3_RISK_PERCENT = 2.0;
   const L3_TP_ADR_MULT = 0.70;
   const L3_FALLBACK_TP_ADR_MULT = 0.50;
   const USE_EMA200_FILTER = true;     // AKTIF (1B-Plus B-MAX — identik dengan patenRules.ts!)

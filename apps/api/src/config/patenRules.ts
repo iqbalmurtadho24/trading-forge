@@ -55,12 +55,12 @@ export const PATEN_RULES = Object.freeze({
   noRunningTpSlIntervention: true, // Wajib Fixed TP/SL: DILARANG BE/trailing/geser TP-SL saat posisi sudah running!
   minRR: 1.0,
   maxRR: 3.0,
-  marginRiskPercent: 3.0,        // Fallback / referensi margin cap dasar
-  riskSizingMode: 'TIERED_FIXED_RISK' as const, // S6 3-Layer Adaptive Fixed-Risk per SL
-  standardRiskPercent: 3.0,      // Layer 1 Setup 1B Standar: Fixed Risk 3.0% equity per SL
-  aPlusRiskPercent: 4.5,         // Layer 1 Grade A+ (Flip SBR/RBS atau Full EMA Stack + RR >= 1:1.5): Fixed Risk 4.5% equity per SL
-  aPlusMinRR: 1.5,               // Syarat minimal RR untuk Grade A+ jalur Full EMA Stack
-  maxRiskMarginPercent: 15.0,    // Plafon keamanan maksimal margin terpakai 15% per order
+  marginRiskPercent: 2.0,        // Teori Margin Used Flat 2% (Seragam L1, L2, L3 • Live = Backtest = Smart Recovery)
+  riskSizingMode: 'MARGIN_USED_2PCT' as const, // Flat Margin Used 2% sesuai ketentuan terbaru
+  standardRiskPercent: 2.0,      // Flat Margin Used 2%
+  aPlusRiskPercent: 2.0,         // Flat Margin Used 2%
+  aPlusMinRR: 1.5,               // Identifikasi label Grade A+ jalur Full EMA Stack
+  maxRiskMarginPercent: 2.0,     // Plafon Margin Used Flat 2%
   // Layer 2 — Mayor Flip Institutional (SNR 1.500 Bar • RBS/SBR + SC65 + EMA200 + RSI 50-80/20-50)
   l2Enabled: true,
   l2LookbackBars: 1500,
@@ -69,7 +69,7 @@ export const PATEN_RULES = Object.freeze({
   l2RsiBuyMax: 80,
   l2RsiSellMin: 20,
   l2RsiSellMax: 50,
-  l2RiskPercent: 2.5,
+  l2RiskPercent: 2.0,
   l2TpAdrMult: 0.65,
   l2FallbackTpAdrMult: 0.50,
   l2MaxSameDir: 1,
@@ -83,7 +83,7 @@ export const PATEN_RULES = Object.freeze({
   l3PivotRight: 3,
   l3StrongCloseRatio: 0.60,
   l3FallbackStrongCloseRatio: 0.65,
-  l3RiskPercent: 1.0,
+  l3RiskPercent: 2.0,
   l3TpAdrMult: 0.70,
   l3FallbackTpAdrMult: 0.50,
   l3MaxActive: 1,

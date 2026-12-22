@@ -1005,7 +1005,7 @@ export async function runLiveAutoEntryForAccount(
   let queued = 0;
 
   for (const cand of candidates) {
-    const lot = calculateFixedRiskLot(accEquity, cand.riskPips, cand.riskPercent, accLeverage, PATEN_RULES.maxRiskMarginPercent);
+    const lot = calculateMarginUsedLot(accEquity, accLeverage, PATEN_RULES.marginRiskPercent);
     const sigId = `livedyn_${closedBarTime}_${cand.type}_${Math.random().toString(16).slice(2, 6)}`;
     db.prepare(
       `INSERT INTO signals
@@ -1024,7 +1024,7 @@ export async function runLiveAutoEntryForAccount(
       lot,
       acc.operation_mode === 'SMART_RECOVERY' ? 1 : 0,
       expiresAt,
-      `Auto Live S6 [L${cand.layer} ${cand.setupGrade} ${cand.riskPercent}%] (${cand.patternLabel} • ${cand.snrLevelName} • RR 1:${cand.rrRatio} • RSI ${cand.rsi14} • ADR $${cand.adr14})`,
+      `Auto Live S6 [L${cand.layer} ${cand.setupGrade} • Margin 2%] (${cand.patternLabel} • ${cand.snrLevelName} • RR 1:${cand.rrRatio} • RSI ${cand.rsi14} • ADR $${cand.adr14})`,
       now,
       now
     );

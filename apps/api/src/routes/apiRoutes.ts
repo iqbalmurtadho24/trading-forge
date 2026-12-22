@@ -1204,13 +1204,11 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
     }
 
     const expiresAt = action === 'ORDER_CREATE' ? now + PATEN_RULES.staleLimitHours * 3600 : now + 300;
-    const reqEntry = Number(body.entryPrice || 0);
-    const reqSl = Number(body.stopLoss || 0);
-    const slPipsManual = reqEntry > 0 && reqSl > 0 ? Math.round(Math.abs(reqEntry - reqSl) * 10) : 0;
-    const riskPctManual = Number(body.riskPercent || PATEN_RULES.standardRiskPercent);
-    const autoLotManual = slPipsManual > 0
-      ? calculateFixedRiskLot(Number(acc.equity || acc.balance || 10000), slPipsManual, riskPctManual, Number(acc.leverage || 100), PATEN_RULES.maxRiskMarginPercent)
-      : calculateMarginUsedLot(Number(acc.equity || acc.balance || 10000), Number(acc.leverage || 100));
+    const autoLotManual = calculateMarginUsedLot(
+      Number(acc.equity || acc.balance || 10000),
+      Number(acc.leverage || 100),
+      PATEN_RULES.marginRiskPercent
+    );
     const lot = Number(body.lot || autoLotManual);
 
     db.prepare(
@@ -1544,11 +1542,11 @@ export function registerApiRoutes(app: FastifyInstance, db: SqliteDB): void {
           }
 
           const sigId = `btcont_${now}_${Math.random().toString(16).slice(2, 6)}`;
-          const slPipsBt = Math.round(Math.abs(Number(o.entryPrice || 0) - Number(o.stopLoss || 0)) * 10);
-          const riskPctBt = Number(o.riskPercent || PATEN_RULES.standardRiskPercent);
-          const liveLot = slPipsBt > 0
-            ? calculateFixedRiskLot(Number(acc.equity || acc.balance || 10000), slPipsBt, riskPctBt, Number(acc.leverage || 100), PATEN_RULES.maxRiskMarginPercent)
-            : calculateMarginUsedLot(Number(acc.equity || acc.balance || 10000), Number(acc.leverage || 100));
+          const liveLot = calculateMarginUsedLot(
+            Number(acc.equity || acc.balance || 10000),
+            Number(acc.leverage || 100),
+            PATEN_RULES.marginRiskPercent
+          );
           const sigExpiresAt = now + PATEN_RULES.staleLimitHours * 3600;
           insertSignal.run(
             sigId,

@@ -48,11 +48,11 @@ afterEach(() => {
 });
 
 describe('TradingForge v4 — Paten Rules & Strategy Engine', () => {
-  it('enforces exact Margin Used 3% lot sizing formula and [0.01, 50.0] clamp', () => {
-    // equity=10000, leverage=100, 3% => floor(((10000 * 0.03 * 100)/100000)*100)/100 = 0.30
-    expect(calculateMarginUsedLot(10000, 100)).toBe(0.3);
-    // equity=100000, leverage=100, 3% => 3.00
-    expect(calculateMarginUsedLot(100000, 100)).toBe(3.0);
+  it('enforces exact Margin Used Flat 2% lot sizing formula and [0.01, 50.0] clamp', () => {
+    // equity=10000, leverage=100, 2% => floor(((10000 * 0.02 * 100)/100000)*100)/100 = 0.20
+    expect(calculateMarginUsedLot(10000, 100)).toBe(0.2);
+    // equity=100000, leverage=100, 2% => 2.00
+    expect(calculateMarginUsedLot(100000, 100)).toBe(2.0);
     // tiny equity clamps to 0.01
     expect(calculateMarginUsedLot(10, 100)).toBe(0.01);
     // huge equity clamps to 50.0
@@ -679,7 +679,7 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     expect(beSignals[0].rewardPips).toBe(feSignals[0].rewardPips);
     expect(beSignals[0].setupGrade).toBe(feSignals[0].setupGrade);
     expect(beSignals[0].riskPercent).toBe(feSignals[0].riskPercent);
-    expect([3.0, 4.5]).toContain(beSignals[0].riskPercent);
+    expect(beSignals[0].riskPercent).toBe(2.0);
     expect(beSignals[0].rrRatio).toBeGreaterThanOrEqual(1.0);
     expect(beSignals[0].rrRatio).toBeLessThanOrEqual(PATEN_RULES.maxDynamicRR + 0.02);
     expect(beSignals[0].riskPips).toBeLessThanOrEqual(500);
