@@ -4,11 +4,12 @@
 (function (global) {
   'use strict';
 
-  const MAX_TP_SL_DIST = 50.0; // Plafon maksimal TP & SL = $50.00 (500 pips / 50 poin XAUUSD)
+  const MAX_SL_DIST = 30.0;    // Plafon maksimal SL = $30.00 (300 pips XAUUSD — pangkas DD 40%!)
+  const MAX_TP_SL_DIST = 50.0; // Plafon maksimal TP = $50.00 (500 pips / 50 poin XAUUSD)
   const MAX_DYNAMIC_RR = 3.0;  // Rentang RR dinamis: 1:1.00 .. 1:3.00 mengikuti garis SNR & Daily Range
   const TP_ADR_MULT = 1.0;
   const FALLBACK_TP_ADR_MULT = 0.65;
-  const MARGIN_RISK_PERCENT = 2.0;    // Teori Margin Used Flat 2% (seragam L1, L2, L3)
+  const MARGIN_RISK_PERCENT = 2.0;    // Teori Margin Used Flat 2% (seragam L1, L1B, L2, L3)
   const STANDARD_RISK_PERCENT = 2.0;  // Margin Used Flat 2%
   const APLUS_RISK_PERCENT = 2.0;     // Margin Used Flat 2%
   const APLUS_MIN_RR = 1.5;           // Identifikasi label Grade A+ jalur Full EMA Stack
@@ -16,8 +17,22 @@
   const MAX_SAME_DIR_POSITIONS = 2;   // Maks 2 posisi searah di level SNR berbeda
   const MAX_TOTAL_ACTIVE_POSITIONS = 3; // Maks 3 posisi aktif total lintas arah
   const MIN_SAME_DIR_PRICE_GAP_ADR = 0.35; // Jarak minimal antar posisi searah (>= max($3, 0.35 ADR))
-  // Layer 2 — Mayor Flip Institutional (SNR 1.500 Bar)
+  // Layer 1B — Impulsive Macro Pullback (S6-PRO)
+  const L1B_ENABLED = true;
+  const L1B_MIN_RANGE_ADR = 0.35;
+  const L1B_MIN_BODY_RATIO = 0.40;
+  const L1B_STRONG_CLOSE_RATIO = 0.65;
+  const L1B_RSI_BUY_MIN = 55;
+  const L1B_RSI_BUY_MAX = 75;
+  const L1B_RSI_SELL_MIN = 25;
+  const L1B_RSI_SELL_MAX = 45;
+  const L1B_TP_ADR_MULT = 0.75;
+  const L1B_FALLBACK_TP_ADR_MULT = 0.55;
+  const L1B_MAX_SAME_DIR = 1;
+  const L1B_MAX_TOTAL = 2;
+  // Layer 2 — Mayor Flip Institutional (SNR 1.500 Bar • Wajib searah EMA200 & EMA50)
   const L2_ENABLED = true;
+  const L2_REQUIRE_EMA50 = true;
   const L2_LOOKBACK_BARS = 1500;
   const L2_STRONG_CLOSE_RATIO = 0.65;
   const L2_RSI_BUY_MIN = 50;
@@ -159,16 +174,17 @@
    * Kalkulasi SL & TP DINAMIS berbasis Garis SNR + Daily Range (ADR-14) + ATR(14) — RR TIDAK FLAT (>= 1:1.0, Plafon TP & SL <= $50 / 500p)
    */
   function buildDynamicSnrAdrPlan(type, entryPrice, allSupports, allResistances, adr14Value, atr14Value, tpAdrMultOverride, fallbackTpAdrMultOverride) {
-    const cap = MAX_TP_SL_DIST;
+    const capSl = MAX_SL_DIST;
+    const capTp = MAX_TP_SL_DIST;
     const maxRR = MAX_DYNAMIC_RR;
     const tpMult = tpAdrMultOverride !== undefined ? tpAdrMultOverride : TP_ADR_MULT;
     const fbMult = fallbackTpAdrMultOverride !== undefined ? fallbackTpAdrMultOverride : FALLBACK_TP_ADR_MULT;
     const adr = Math.max(2.0, Number(adr14Value || 10.0));
     const atr = Math.max(0.5, Number(atr14Value || 1.5));
 
-    const minRisk = Math.min(cap * 0.5, Math.max(1.0, atr * 1.5));
-    const baseSl = Math.min(cap, Math.max(minRisk, Math.min(atr * 2.5, adr * 0.45)));
-    const maxSlAllow = Math.min(cap, Math.max(baseSl * 1.25, adr * 0.55));
+    const minRisk = Math.min(capSl * 0.5, Math.max(1.0, atr * 1.5));
+    const baseSl = Math.min(capSl, Math.max(minRisk, Math.min(atr * 2.5, adr * 0.45)));
+    const maxSlAllow = Math.min(capSl, Math.max(baseSl * 1.25, adr * 0.55));
     const buf = Math.max(0.3, Math.min(2.0, adr * 0.05));
 
     let slDist, tpDist;
@@ -176,9 +192,9 @@
     if (type === 'BUY') {
       const below = (allSupports || []).filter((s) => s.basePrice < entryPrice - minRisk * 0.5).sort((a, b) => b.basePrice - a.basePrice);
       const prot = below.find((s) => entryPrice - (s.basePrice - buf) >= minRisk && entryPrice - (s.basePrice - buf) <= maxSlAllow);
-      slDist = Math.min(cap, Math.max(minRisk, prot ? entryPrice - (prot.basePrice - buf) : baseSl));
+      slDist = Math.min(capSl, Math.max(minRisk, prot ? entryPrice - (prot.basePrice - buf) : baseSl));
 
-      const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * tpMult));
+      const maxTp = Math.min(capTp, slDist * maxRR, Math.max(slDist, adr * tpMult));
       const above = (allResistances || []).filter((r) => r.basePrice >= entryPrice + slDist && r.basePrice <= entryPrice + maxTp).sort((a, b) => a.basePrice - b.basePrice);
       if (above.length > 0) {
         tpDist = above[0].basePrice - entryPrice;
@@ -189,9 +205,9 @@
     } else {
       const above = (allResistances || []).filter((r) => r.basePrice > entryPrice + minRisk * 0.5).sort((a, b) => a.basePrice - b.basePrice);
       const prot = above.find((r) => r.basePrice + buf - entryPrice >= minRisk && r.basePrice + buf - entryPrice <= maxSlAllow);
-      slDist = Math.min(cap, Math.max(minRisk, prot ? prot.basePrice + buf - entryPrice : baseSl));
+      slDist = Math.min(capSl, Math.max(minRisk, prot ? prot.basePrice + buf - entryPrice : baseSl));
 
-      const maxTp = Math.min(cap, slDist * maxRR, Math.max(slDist, adr * tpMult));
+      const maxTp = Math.min(capTp, slDist * maxRR, Math.max(slDist, adr * tpMult));
       const below = (allSupports || []).filter((s) => s.basePrice <= entryPrice - slDist && s.basePrice >= entryPrice - maxTp).sort((a, b) => b.basePrice - a.basePrice);
       if (below.length > 0) {
         tpDist = entryPrice - below[0].basePrice;
@@ -201,12 +217,12 @@
       }
     }
 
-    slDist = Number(Math.min(cap, slDist).toFixed(2));
-    tpDist = Number(Math.min(cap, Math.max(slDist, tpDist)).toFixed(2));
+    slDist = Number(Math.min(capSl, slDist).toFixed(2));
+    tpDist = Number(Math.min(capTp, Math.max(slDist, tpDist)).toFixed(2));
     const riskPips = Math.round(slDist * 10);
     const rewardPips = Math.round(tpDist * 10);
     if (riskPips <= 0 || rewardPips < riskPips) return null;
-    if (riskPips > 500 || rewardPips > 500) return null;
+    if (riskPips > 300 || rewardPips > 500) return null;
 
     const stopLoss = Number((type === 'BUY' ? entryPrice - slDist : entryPrice + slDist).toFixed(2));
     const takeProfit = Number((type === 'BUY' ? entryPrice + tpDist : entryPrice - tpDist).toFixed(2));
@@ -1106,8 +1122,11 @@
     const hasBuy = Boolean(params.hasBuy);
     const hasSell = Boolean(params.hasSell);
     const recentSl = params.recentSl || [];
+    const globalCooldownUntil = Number(params.globalCooldownUntil || 0);
 
     if (!c) return [];
+    // Circuit-Breaker Global S6-PRO: jeda 24 jam pasca 2 SL beruntun (anti badai whipsaw!)
+    if (globalCooldownUntil > 0 && Number(c.time) < globalCooldownUntil) return [];
 
     const activeList = Array.isArray(params.activeOrders)
       ? params.activeOrders.map((o) => ({ type: o.type, entryPrice: Number(o.entryPrice || 0) }))
@@ -1302,7 +1321,122 @@
       }
     }
 
-    // ==================== LAYER 2: MAYOR FLIP INSTITUTIONAL (SNR 1.500 BAR • RBS/SBR + SC65 + EMA200 + RSI 50-80/20-50) ====================
+    // ==================== LAYER 1B: IMPULSIVE MACRO PULLBACK (S6-PRO • EMA 20/50/200+Slope+EMA480 + Range >=0.35 ADR + Body >=40%) ====================
+    if (
+      L1B_ENABLED &&
+      !l1TimeBlocked &&
+      activeCount < L1B_MAX_TOTAL &&
+      adr14Val > 0 &&
+      range / adr14Val >= L1B_MIN_RANGE_ADR &&
+      Math.abs(Number(c.close) - Number(c.open)) / range >= L1B_MIN_BODY_RATIO &&
+      snr700.length > 0
+    ) {
+      const allSupports = snr700.filter((l) => l.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice);
+      const allResistances = snr700.filter((l) => l.type === 'RESISTANCE').sort((a, b) => a.basePrice - b.basePrice);
+      if (allSupports.length > 0 && allResistances.length > 0) {
+        const pbTol = Math.max(0.6, Math.min(2.5, adr14Val * 0.08));
+
+        if (
+          buyCount < L1B_MAX_SAME_DIR &&
+          activeCount < L1B_MAX_TOTAL &&
+          Number(c.close) > ema200Val &&
+          ema200Val > ema200Prev24 &&
+          Number(c.close) > ema480Val &&
+          ema20Val > ema50Val &&
+          ema50Val > ema50Prev12 &&
+          rsi14Val >= L1B_RSI_BUY_MIN &&
+          rsi14Val <= L1B_RSI_BUY_MAX &&
+          Number(c.close) > Number(c.open) &&
+          (Number(c.close) - Number(c.low)) / range >= L1B_STRONG_CLOSE_RATIO &&
+          Number(c.low) <= ema20Val + pbTol &&
+          Number(c.close) > ema20Val
+        ) {
+          const entry = Number(Math.min(Number(c.close) - Math.max(0.5, adr14Val * 0.05), ema20Val).toFixed(2));
+          if (!isSamePriceActive('BUY', entry) && !isOnSlCooldown48h(recentSl, 'BUY', entry, Number(c.time), adr14Val, atr14Val)) {
+            const plan = buildDynamicSnrAdrPlan('BUY', entry, allSupports, allResistances, adr14Val, atr14Val, L1B_TP_ADR_MULT, L1B_FALLBACK_TP_ADR_MULT);
+            if (plan) {
+              out.push({
+                type: 'BUY',
+                executionType: 'LIMIT',
+                entryPrice: entry,
+                stopLoss: plan.stopLoss,
+                takeProfit: plan.takeProfit,
+                snrLevelName: 'EMA20 Macro Pullback',
+                patternLabel: 'L1B Impulsive Pullback',
+                sessionName: sess.name,
+                riskPips: plan.riskPips,
+                rewardPips: plan.rewardPips,
+                rrRatio: plan.rrRatio,
+                layer: 1,
+                setupGrade: 'A+',
+                riskPercent: MARGIN_RISK_PERCENT,
+                ema480: Number(ema480Val.toFixed(2)),
+                ema200: Number(ema200Val.toFixed(2)),
+                ema50: Number(ema50Val.toFixed(2)),
+                ema20: Number(ema20Val.toFixed(2)),
+                rsi14: Number(rsi14Val.toFixed(1)),
+                atr14: Number(atr14Val.toFixed(2)),
+                adr14: Number(adr14Val.toFixed(2)),
+              });
+              activeList.push({ type: 'BUY', entryPrice: entry });
+              buyCount++;
+              activeCount++;
+            }
+          }
+        }
+
+        if (
+          sellCount < L1B_MAX_SAME_DIR &&
+          activeCount < L1B_MAX_TOTAL &&
+          Number(c.close) < ema200Val &&
+          ema200Val < ema200Prev24 &&
+          Number(c.close) < ema480Val &&
+          ema20Val < ema50Val &&
+          ema50Val < ema50Prev12 &&
+          rsi14Val <= L1B_RSI_SELL_MAX &&
+          rsi14Val >= L1B_RSI_SELL_MIN &&
+          Number(c.close) < Number(c.open) &&
+          (Number(c.high) - Number(c.close)) / range >= L1B_STRONG_CLOSE_RATIO &&
+          Number(c.high) >= ema20Val - pbTol &&
+          Number(c.close) < ema20Val
+        ) {
+          const entry = Number(Math.max(Number(c.close) + Math.max(0.5, adr14Val * 0.05), ema20Val).toFixed(2));
+          if (!isSamePriceActive('SELL', entry) && !isOnSlCooldown48h(recentSl, 'SELL', entry, Number(c.time), adr14Val, atr14Val)) {
+            const plan = buildDynamicSnrAdrPlan('SELL', entry, allSupports, allResistances, adr14Val, atr14Val, L1B_TP_ADR_MULT, L1B_FALLBACK_TP_ADR_MULT);
+            if (plan) {
+              out.push({
+                type: 'SELL',
+                executionType: 'LIMIT',
+                entryPrice: entry,
+                stopLoss: plan.stopLoss,
+                takeProfit: plan.takeProfit,
+                snrLevelName: 'EMA20 Macro Pullback',
+                patternLabel: 'L1B Impulsive Pullback',
+                sessionName: sess.name,
+                riskPips: plan.riskPips,
+                rewardPips: plan.rewardPips,
+                rrRatio: plan.rrRatio,
+                layer: 1,
+                setupGrade: 'A+',
+                riskPercent: MARGIN_RISK_PERCENT,
+                ema480: Number(ema480Val.toFixed(2)),
+                ema200: Number(ema200Val.toFixed(2)),
+                ema50: Number(ema50Val.toFixed(2)),
+                ema20: Number(ema20Val.toFixed(2)),
+                rsi14: Number(rsi14Val.toFixed(1)),
+                atr14: Number(atr14Val.toFixed(2)),
+                adr14: Number(adr14Val.toFixed(2)),
+              });
+              activeList.push({ type: 'SELL', entryPrice: entry });
+              sellCount++;
+              activeCount++;
+            }
+          }
+        }
+      }
+    }
+
+    // ==================== LAYER 2: MAYOR FLIP INSTITUTIONAL (SNR 1.500 BAR • RBS/SBR + SC65 + EMA200 & EMA50 + RSI 50-80/20-50) ====================
     if (L2_ENABLED && activeCount < L2_MAX_TOTAL && snr1500.length > 0) {
       const allS15 = snr1500.filter((l) => l.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice);
       const allR15 = snr1500.filter((l) => l.type === 'RESISTANCE').sort((a, b) => a.basePrice - b.basePrice);
@@ -1318,6 +1452,7 @@
           Number(c.close) > Number(c.open) &&
           (Number(c.close) - Number(c.low)) / range >= L2_STRONG_CLOSE_RATIO &&
           Number(c.close) > ema200Val &&
+          (!L2_REQUIRE_EMA50 || Number(c.close) > ema50Val) &&
           rsi14Val >= L2_RSI_BUY_MIN &&
           rsi14Val <= L2_RSI_BUY_MAX &&
           c.low <= targetS15.basePrice + touchTol &&
@@ -1366,6 +1501,7 @@
           Number(c.close) < Number(c.open) &&
           (Number(c.high) - Number(c.close)) / range >= L2_STRONG_CLOSE_RATIO &&
           Number(c.close) < ema200Val &&
+          (!L2_REQUIRE_EMA50 || Number(c.close) < ema50Val) &&
           rsi14Val <= L2_RSI_SELL_MAX &&
           rsi14Val >= L2_RSI_SELL_MIN &&
           c.high >= targetR15.basePrice - touchTol &&

@@ -42,6 +42,8 @@ const S = {
   btOrders: [],
   btActiveOrders: [],
   btRecentSl: [],
+  btConsecSl: 0,
+  btGlobalCooldownUntil: 0,
   btRealizedPnl: 0,
   btSeq: 1,
   btDynamicSnr: [],
@@ -885,7 +887,7 @@ async function renderChartPage(stage, acc) {
             </div>
             <div class="grid grid-cols-2 gap-2">
               <div>
-                <label class="block text-[11px] tf-text-muted mb-1">Stop Loss (SNR/ADR, Max $50 / 500p)</label>
+                <label class="block text-[11px] tf-text-muted mb-1">Stop Loss (SNR/ADR, Max $30 / 300p)</label>
                 <input id="ord-sl" type="number" step="0.01" required value="${defSl.toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none focus:border-rose-500">
               </div>
               <div>
@@ -904,10 +906,11 @@ async function renderChartPage(stage, acc) {
           <div class="flex justify-between"><span class="tf-text-muted">Margin Used Flat 2% → Lot</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">${fmtUsd((acc.equity || acc.balance || 0) * 0.02)} → ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Support S1 Terdekat</span><span class="font-mono-num font-bold text-emerald-400">${nearestSup ? nearestSup.price.toFixed(2) : '-'}</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Resistance R1 Terdekat</span><span class="font-mono-num font-bold text-rose-400">${nearestRes ? nearestRes.price.toFixed(2) : '-'}</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Layer 1 Sniper (SNR 700)</span><span class="font-bold text-sky-400">EMA 20/50/200+Slope • EMA480 • RSI 55–78 • ≥65%</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Layer 2 Mayor Flip (SNR 1500)</span><span class="font-bold text-emerald-400">RBS/SBR 1500 • EMA200 • RSI 50–80 • TP 0.65 ADR</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Layer 1 Sniper + L1B Pullback</span><span class="font-bold text-sky-400">SNR 700 + EMA20 Impulsif (≥0.35 ADR • Body ≥40%)</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Layer 2 Mayor Flip (SNR 1500)</span><span class="font-bold text-emerald-400">RBS/SBR 1500 • EMA200 &amp; EMA50 • RSI 50–80</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Proteksi Loss &amp; Cap SL</span><span class="font-bold text-rose-400">Cap SL $30 (300p) • Jeda 24J pasca 2 SL Beruntun</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Layer 3 Monthly Continuity</span><span class="font-bold text-purple-400">Aktif Tgl ≥10 jika 0 Trade/Bln (100% Terisi • Margin 2%)</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Sinkron Live = Backtest = Rec</span><span class="font-bold text-amber-400">100% Identik (S6 3-Layer • H1 C+1 • Fixed TP/SL)</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Sinkron Live = Backtest = Rec</span><span class="font-bold text-amber-400">100% Identik (S6-PRO • H1 C+1 • Fixed TP/SL)</span></div>
         </div>
       </div>
     </div>
@@ -1066,7 +1069,7 @@ function renderChartBottomBody(acc, execRes, candles) {
             <i class="bi ${extPositions.length > 0 ? 'bi-exclamation-triangle-fill' : 'bi-check-circle-fill'} mr-1"></i>
             ${extPositions.length} Posisi LUAR TF • ${tfPositions.length} Posisi PENOLONG TF ${S.recSyncedToChart ? '(Ditampilkan di Chart)' : ''}
           </span>
-          <span class="font-mono-num text-[11px] text-amber-400 font-bold">Equity ${esc(acc.platform)}: ${fmtUsd(acc.equity || acc.balance)} • Lot Penolong S6 (Margin Used Flat 2%): ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span>
+          <span class="font-mono-num text-[11px] text-amber-400 font-bold">Equity ${esc(acc.platform)}: ${fmtUsd(acc.equity || acc.balance)} • Lot Penolong S6-PRO (Margin Used Flat 2%): ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span>
           <span class="font-mono-num tf-text-muted">Titik Open Terakhir: Bar #${lastOpenIdx} → Sekarang (Bar #${candles.length})</span>
         </div>
         ${positions.length === 0 ? `<div class="tf-text-muted">Tidak ada posisi floating aktif di broker. Mode akun saat ini: <strong>NORMAL</strong>.</div>` : `
@@ -1556,6 +1559,8 @@ function mountBrokerChart(candles, snrLevels, positions) {
       S.btOrders = [];
       S.btActiveOrders = [];
       S.btRecentSl = [];
+      S.btConsecSl = 0;
+      S.btGlobalCooldownUntil = 0;
       S.btMonthHasExecuted = new Set();
       S.btRealizedPnl = 0;
       S.btSeq = 1;
@@ -1952,7 +1957,13 @@ function stepBacktestEngine(allCandles, endIdx) {
       } else if (updated.status === 'CLOSED_TP' || updated.status === 'CLOSED_SL') {
         S.btRealizedPnl += Number(updated.pnl || 0);
         if (updated.entryTime) S.btMonthHasExecuted.add(new Date(Number(updated.entryTime) * 1000).toISOString().slice(0, 7));
-        if (updated.status === 'CLOSED_SL') {
+        if (updated.status === 'CLOSED_TP') {
+          S.btConsecSl = 0;
+        } else if (updated.status === 'CLOSED_SL') {
+          S.btConsecSl = (S.btConsecSl || 0) + 1;
+          if (S.btConsecSl >= 2) {
+            S.btGlobalCooldownUntil = Math.max(S.btGlobalCooldownUntil || 0, Number(candle.time) + 24 * 3600);
+          }
           S.btRecentSl.push({ type: updated.type, price: Number(updated.entryPrice), time: Number(candle.time) });
           if (S.btRecentSl.length > 30) S.btRecentSl.shift();
         }
@@ -2016,6 +2027,7 @@ function stepBacktestEngine(allCandles, endIdx) {
     hasSell,
     activeOrders: S.btActiveOrders,
     recentSl: S.btRecentSl,
+    globalCooldownUntil: S.btGlobalCooldownUntil || 0,
   });
 
   if (!setups.length) return;
@@ -2111,6 +2123,8 @@ window.btSetInternalStartEquity = async function (val) {
     S.btOrders = [];
     S.btActiveOrders = [];
     S.btRecentSl = [];
+    S.btConsecSl = 0;
+    S.btGlobalCooldownUntil = 0;
     S.btMonthHasExecuted = new Set();
     S.btRealizedPnl = 0;
     S.btSeq = 1;
@@ -2166,6 +2180,8 @@ window.openVisualBacktest = async function () {
   S.btOrders = [];
   S.btActiveOrders = [];
   S.btRecentSl = [];
+  S.btConsecSl = 0;
+  S.btGlobalCooldownUntil = 0;
   S.btMonthHasExecuted = new Set();
   S.btRealizedPnl = 0;
   S.btSeq = 1;
@@ -2180,6 +2196,8 @@ window.closeVisualBacktest = function () {
   S.btOrders = [];
   S.btActiveOrders = [];
   S.btRecentSl = [];
+  S.btConsecSl = 0;
+  S.btGlobalCooldownUntil = 0;
   S.btRealizedPnl = 0;
   toast('Backtest ditutup tanpa menyimpan data ke Jurnal Transaksi.');
   renderCurrentPage();
@@ -2202,6 +2220,8 @@ window.btJumpStart = function () {
   S.btOrders = [];
   S.btActiveOrders = [];
   S.btRecentSl = [];
+  S.btConsecSl = 0;
+  S.btGlobalCooldownUntil = 0;
   S.btMonthHasExecuted = new Set();
   S.btRealizedPnl = 0;
   S.btSeq = 1;
@@ -2527,6 +2547,8 @@ window.startRecoveryBacktest = function () {
   S.btOrders = [];
   S.btActiveOrders = [];
   S.btRecentSl = [];
+  S.btConsecSl = 0;
+  S.btGlobalCooldownUntil = 0;
   S.btMonthHasExecuted = new Set();
   S.btRealizedPnl = 0;
   S.btSeq = 1;
@@ -2571,6 +2593,8 @@ window.recBtReset = function () {
   S.btOrders = [];
   S.btActiveOrders = [];
   S.btRecentSl = [];
+  S.btConsecSl = 0;
+  S.btGlobalCooldownUntil = 0;
   S.btMonthHasExecuted = new Set();
   S.btRealizedPnl = 0;
   S.btSeq = 1;
@@ -2990,7 +3014,7 @@ async function renderStatistikPage(stage, acc) {
           <i class="bi bi-lock-fill text-amber-400"></i>
           <span>Dashboard Statistik Lengkap (${esc(acc.platform)} #${esc(acc.login)})</span>
         </div>
-        <div class="tf-text-muted">Rule Paten <strong>S6 (H2-1 MAX-PRO 3-Layer — 100% Bulan Terisi)</strong> (Sinkron Live = Backtest = Smart Recovery): <strong>L1 Sniper SNR 700</strong> (EMA 20/50/200+Slope+EMA480 • RSI 55–78) • <strong>L2 Mayor Flip SNR 1.500</strong> (RBS/SBR + SC ≥65% + EMA200 + RSI 50–80 • TP 0.65 ADR) • <strong>L3 Monthly Continuity</strong> (Aktif Tgl ≥10 jika 0 trade/bln) • <strong>Lot Margin Used Flat 2%</strong> (${autoLot.toFixed(2)} Lot) • Fixed TP/SL Max $50/500p • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
+        <div class="tf-text-muted">Rule Paten <strong>S6-PRO (High-Pips &amp; Loss-Minimized • 100% Bulan Terisi)</strong> (Sinkron Live = Backtest = Smart Recovery): <strong>L1 Sniper SNR 700 + L1B Impulsive Pullback EMA20</strong> (≥0.35 ADR • Body ≥40% • EMA 20/50/200+Slope+EMA480) • <strong>L2 Mayor Flip SNR 1.500</strong> (RBS/SBR + EMA200 &amp; EMA50) • <strong>L3 Monthly Continuity</strong> (Tgl ≥10 jika 0 trade/bln) • <strong>Cap SL $30 (300p)</strong> / TP $50 (500p) • <strong>Jeda 24J pasca 2 SL Beruntun</strong> • <strong>Lot Margin Used Flat 2%</strong> (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="openPage('sop')" class="px-3 py-1.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Aturan Baku →</button>
@@ -3376,29 +3400,30 @@ function renderSopPage(stage) {
     <div class="tf-surface rounded-2xl p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — SOP Paten S6 (H2-1 MAX-PRO 3-Layer • 100% Bulan Terisi)</h2>
-          <p class="text-xs tf-text-muted mt-0.5">Arsitektur 3-Layer adaptif yang menggabungkan Sniper SNR 700, Mayor Flip Institutional SNR 1.500, dan Smart Monthly Continuity (100% bulan terisi) — dijalankan identik bit-for-bit di Visual Backtest H1, Smart Recovery, dan Live Auto-Entry MT4/MT5.</p>
+          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — SOP Paten S6-PRO (High-Pips &amp; Loss-Minimized • 100% Bulan Terisi)</h2>
+          <p class="text-xs tf-text-muted mt-0.5">Arsitektur adaptif S6-PRO (L1 Sniper SNR 700 + L1B Impulsive Macro Pullback + L2 Mayor Flip SNR 1.500 + L3 Monthly Continuity) dengan Cap SL $30 (300p) &amp; Circuit-Breaker 2 SL → Jeda 24J — dijalankan identik bit-for-bit di Visual Backtest H1, Smart Recovery, dan Live Auto-Entry MT4/MT5.</p>
         </div>
-        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>SOP Paten S6</span>
+        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>SOP Paten S6-PRO</span>
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Arsitektur Multi-SNR (H1)</div><div class="font-heading font-bold text-sm mt-1">L1: 700 • L2: 1.500 Flip • L3: 700/350</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Arsitektur Multi-SNR (H1)</div><div class="font-heading font-bold text-sm mt-1">L1: 700+EMA20 • L2: 1.500 Flip • L3: 700/350</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota Aktif</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 2/Arah • Total 3)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfluensi Tren &amp; Makro</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 20/50/200+Slope • Daily EMA 480 • RSI</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Konfirmasi Candle di SNR</div><div class="font-heading font-bold text-sm mt-1 text-cyan-400">Candle Searah • Strong Close ≥ 65%</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL &amp; TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">L1 1.0 • L2 0.65 • L3 0.70 ADR (Max $50)</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Proteksi SL &amp; Circuit-Breaker</div><div class="font-heading font-bold text-sm mt-1 text-rose-400">Cap SL $30 (300p) • Jeda 24J pasca 2 SL</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">TP Dinamis (Non-Flat)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">RR 1:1–1:3 • Max TP $50 (500p)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Manajemen Lot (Baku)</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Margin Used Flat 2% (Seragam L1–L3)</div></div>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2 border border-sky-500/25">
-          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-layers-fill mr-1"></i>Aturan 3-Layer SOP Paten S6 (100% Real Live = Backtest = Smart Recovery)</div>
+          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-layers-fill mr-1"></i>Aturan Engine S6-PRO (100% Real Live = Backtest = Smart Recovery)</div>
           <ul class="space-y-1.5 tf-text-muted list-disc pl-4">
-            <li><strong class="text-amber-400">Layer 1 — Sniper Utama (1B-Plus B-MAX • SNR 700 Bar):</strong> Wajib <strong>Close searah EMA 20/50/200 + Slope + Daily EMA 480</strong>, RSI 55–78 (BUY) / 22–45 (SELL), Candle Searah <strong>Strong Close ≥ 65%</strong>, PinBar/Engulfing/RBS-SBR, TP Cap <strong>1,00 ADR</strong>, Skip Jumat &amp; 12–15 UTC.</li>
-            <li><strong class="text-emerald-400">Layer 2 — Mayor Flip Institutional (SNR 1.500 Bar):</strong> Khusus level <strong>Flip RBS/SBR</strong> di SNR Mayor <strong>1.500 Bar</strong> + Candle Searah <strong>Strong Close ≥ 65%</strong> + Searah <strong>EMA 200</strong> + <strong>RSI(14) searah (50–80 BUY / 20–50 SELL)</strong>, TP Cap <strong>0,65 ADR</strong> (maks 1/arah, total 2 aktif).</li>
-            <li><strong class="text-purple-400">Layer 3 — Smart Monthly Continuity (100% Bulan Terisi):</strong> Tidur total jika bulan berjalan sudah ada transaksi dari L1/L2. Baru aktif otomatis mulai <strong>tanggal ≥ 10</strong> jika bulan UTC berjalan masih <strong>0 transaksi</strong> (SNR 700/350 searah EMA 50, fallback EMA 20/50 pullback mulai tanggal ≥ 16, TP Cap <strong>0,70 ADR</strong>).</li>
-            <li><strong class="text-slate-200">Lot Margin Used Flat 2% &amp; Tanpa Intervensi Running:</strong> Seluruh layer memakai rumus baku <strong>Margin Used Flat 2%</strong> mengikuti Equity &amp; Leverage terbaru (Live = Backtest = Smart Recovery). RR dinamis <strong>1:1.00 – 1:3.00</strong> dengan plafon mutlak TP &amp; SL <strong>≤ $50.00 (500 pips)</strong>. Begitu posisi aktif (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
+            <li><strong class="text-amber-400">Layer 1A — Sniper SNR 700 Bar:</strong> Wajib <strong>Close searah EMA 20/50/200 + Slope + Daily EMA 480</strong>, RSI 55–78 (BUY) / 22–45 (SELL), Candle Searah <strong>Strong Close ≥ 65%</strong>, PinBar/Engulfing/RBS-SBR, TP Cap <strong>1,00 ADR</strong>, Skip Jumat &amp; 12–15 UTC.</li>
+            <li><strong class="text-cyan-400">Layer 1B — Impulsive Macro Pullback (Peningkat Pips):</strong> Menangkap akselerasi tren makro penuh (<strong>EMA 20/50/200+Slope + Daily EMA 480</strong>) saat retest <strong>EMA 20</strong> dengan candle impulsif <strong>Range ≥ 0,35 ADR</strong>, <strong>Body ≥ 40%</strong>, Strong Close ≥ 65%, RSI 55–75 / 25–45, TP Cap <strong>0,75 ADR</strong>.</li>
+            <li><strong class="text-emerald-400">Layer 2 — Mayor Flip Institutional (SNR 1.500 Bar):</strong> Khusus level <strong>Flip RBS/SBR</strong> di SNR Mayor <strong>1.500 Bar</strong> + Candle Searah <strong>Strong Close ≥ 65%</strong> + Wajib searah <strong>EMA 200 &amp; EMA 50</strong> + RSI(14) 50–80 / 20–50, TP Cap <strong>0,65 ADR</strong>.</li>
+            <li><strong class="text-purple-400">Layer 3 — Smart Monthly Continuity (100% Bulan Terisi):</strong> Tidur total jika bulan berjalan sudah ada transaksi. Baru aktif otomatis mulai <strong>tanggal ≥ 10</strong> jika bulan UTC berjalan masih <strong>0 transaksi</strong> (SNR 700/350 searah EMA 50, fallback EMA 20/50 tgl ≥ 16, TP Cap <strong>0,70 ADR</strong>).</li>
+            <li><strong class="text-rose-400">Pemangkas Loss (Cap SL $30 + Jeda 2 SL):</strong> Plafon SL dikunci maksimal <strong>$30.00 (300 pips)</strong> sedangkan TP dinamis hingga <strong>$50.00 (500 pips, RR 1:1–1:3)</strong>. Jika terjadi <strong>2 SL beruntun</strong>, sistem otomatis mengaktifkan <strong>jeda global 24 jam</strong> untuk memutus rantai whipsaw. Lot baku <strong>Margin Used Flat 2%</strong> &amp; <strong>Fixed TP/SL</strong> tanpa intervensi saat running.</li>
           </ul>
         </div>
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2">

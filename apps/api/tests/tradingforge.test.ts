@@ -769,6 +769,51 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
       })
     ).toHaveLength(0);
 
+    // Verify S6-PRO Cap SL <= $30 (300p) and Global Streak Circuit-Breaker (2 SL -> 24h pause) in BOTH backend & frontend!
+    expect(PATEN_RULES.maxSlDist).toBe(30.0);
+    expect(PATEN_RULES.maxSlPips).toBe(300);
+    expect(beSignals[0].riskPips).toBeLessThanOrEqual(300);
+    expect(feSignals[0].riskPips).toBeLessThanOrEqual(300);
+    const globalCdUntil = validTs + 12 * 3600;
+    expect(
+      evaluateOpsiE3OnClosedCandle({
+        candles: sliceClosed,
+        closedIdx,
+        snrLevels: beSnr,
+        ema200Val: beEma,
+        ema200Prev24: beEma200Prev24,
+        ema50Val: beEma50,
+        ema50Prev12: beEma50Prev12,
+        ema20Val: beEma20,
+        rsi14Val: beRsi,
+        atr14Val: beAtr,
+        adr14Val: beAdr,
+        hasBuy: false,
+        hasSell: false,
+        recentSl: [],
+        globalCooldownUntil: globalCdUntil,
+      })
+    ).toHaveLength(0);
+    expect(
+      TF.evaluateOpsiE3OnClosedCandle({
+        candle: sliceClosed[closedIdx],
+        prevCandle: sliceClosed[closedIdx - 1],
+        snrLevels: feSnr,
+        ema200Val: feEma,
+        ema200Prev24: feEma200Prev24,
+        ema50Val: feEma50,
+        ema50Prev12: feEma50Prev12,
+        ema20Val: feEma20,
+        rsi14Val: feRsi,
+        atr14Val: feAtr,
+        adr14Val: feAdr,
+        hasBuy: false,
+        hasSell: false,
+        recentSl: [],
+        globalCooldownUntil: globalCdUntil,
+      })
+    ).toHaveLength(0);
+
     // Verify 48h SL Cooldown blocks re-entry at the exact same level in BOTH backend & frontend!
     const recentSl = [{ type: 'BUY' as const, price: beSignals[0].entryPrice, time: validTs - 3600 * 6 }];
     const beBlocked = evaluateOpsiE3OnClosedCandle({
