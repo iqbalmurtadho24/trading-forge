@@ -14,6 +14,7 @@ import {
   migrateLegacyNotificationRules,
 } from './engine/notifications.js';
 import { autoUpdateInternalChartsFromInternet } from './engine/chartAutoSync.js';
+import { runLiveAutoEntryForAllOnlineAccounts } from './engine/liveStrategyRunner.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -123,6 +124,9 @@ export async function buildServer(opts: ServerOptions = {}): Promise<FastifyInst
 
       // Prune old heartbeat logs (> 24h) to keep SQLite compact
       db.prepare('DELETE FROM heartbeats WHERE created_at < ?').run(now - 86400);
+
+      // Evaluasi Live Auto-Entry Opsi E3 pada candle H1 baru tutup (100% independen dari browser!)
+      void runLiveAutoEntryForAllOnlineAccounts(db).catch(() => {});
     });
 
     // 2. Auto-Update Database Chart Internal setiap jam (menit :02) agar candle H1 terus bertambah otomatis meski tanpa broker aktif

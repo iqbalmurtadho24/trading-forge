@@ -40,6 +40,7 @@ const S = {
   btSnrTracker: null,
   btOrders: [],
   btActiveOrders: [],
+  btRecentSl: [],
   btRealizedPnl: 0,
   btSeq: 1,
   btDynamicSnr: [],
@@ -58,6 +59,7 @@ const S = {
   // Live Chart instances
   lwChart: null,
   lwCandleSeries: null,
+  lwEmaSeries: null,
   lwPriceLines: [],
   lwSnrSeries: [],
   lwOrderSeries: [],
@@ -700,8 +702,14 @@ async function renderChartPage(stage, acc) {
   const defEntry = S.orderDir === 'BUY_LIMIT'
     ? (nearestSup ? nearestSup.price : lastPrice - 10)
     : (nearestRes ? nearestRes.price : lastPrice + 10);
-  const defSl = S.orderDir === 'BUY_LIMIT' ? defEntry - 10 : defEntry + 10;
-  const defTp = S.orderDir === 'BUY_LIMIT' ? defEntry + 20 : defEntry - 20;
+  const latestAtr = (window.TFEngine && candles.length >= 2)
+    ? window.TFEngine.computeAtr14Series(candles.slice(-50))[Math.min(49, candles.length - 1)]
+    : 4.0;
+  const defPlan = window.TFEngine
+    ? window.TFEngine.buildAtrFixedTpSl(S.orderDir === 'BUY_LIMIT' ? 'BUY' : 'SELL', defEntry, latestAtr)
+    : null;
+  const defSl = defPlan ? defPlan.stopLoss : (S.orderDir === 'BUY_LIMIT' ? defEntry - 10 : defEntry + 10);
+  const defTp = defPlan ? defPlan.takeProfit : (S.orderDir === 'BUY_LIMIT' ? defEntry + 10 : defEntry - 10);
 
   const isRecMode = acc.operationMode === 'SMART_RECOVERY';
   const extCount = acc.externalPositionsCount || 0;
@@ -835,11 +843,11 @@ async function renderChartPage(stage, acc) {
             </div>
             <div class="grid grid-cols-2 gap-2">
               <div>
-                <label class="block text-[11px] tf-text-muted mb-1">Stop Loss (Max 250p)</label>
+                <label class="block text-[11px] tf-text-muted mb-1">Stop Loss (2.5× ATR, Max 250p)</label>
                 <input id="ord-sl" type="number" step="0.01" required value="${defSl.toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none focus:border-rose-500">
               </div>
               <div>
-                <label class="block text-[11px] tf-text-muted mb-1">Take Profit (Fixed RR 1:1–1:3)</label>
+                <label class="block text-[11px] tf-text-muted mb-1">Take Profit (Fixed RR 1:1.0)</label>
                 <input id="ord-tp" type="number" step="0.01" required value="${defTp.toFixed(2)}" class="w-full px-3 py-2 rounded-xl tf-surface-2 font-mono-num outline-none focus:border-emerald-500">
               </div>
             </div>
@@ -854,9 +862,9 @@ async function renderChartPage(stage, acc) {
           <div class="flex justify-between"><span class="tf-text-muted">Margin Used 2% → Lot</span><span id="ord-live-margin" class="font-mono-num font-bold text-amber-400">${fmtUsd((acc.equity || acc.balance || 0) * 0.02)} → ${Number(acc.recommendedLot || 0.01).toFixed(2)} Lot</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Support S1 Terdekat</span><span class="font-mono-num font-bold text-emerald-400">${nearestSup ? nearestSup.price.toFixed(2) : '-'}</span></div>
           <div class="flex justify-between"><span class="tf-text-muted">Resistance R1 Terdekat</span><span class="font-mono-num font-bold text-rose-400">${nearestRes ? nearestRes.price.toFixed(2) : '-'}</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (Opsi 1)</span><span class="font-bold text-sky-400">SL ≤ 250p • Skip 12–15 UTC</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Eksekusi Posisi Running</span><span class="font-bold text-emerald-400">Fixed TP/SL (Tanpa Intervensi)</span></div>
-          <div class="flex justify-between"><span class="tf-text-muted">Sesi Emas XAUUSD</span><span class="font-bold text-amber-400">${esc(S.session?.name || 'London / NY')}</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Filter Pra-Entry (Opsi E3)</span><span class="font-bold text-sky-400">EMA200 • Konfirmasi • Cooldown 48J</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">SL / TP &amp; Jam News</span><span class="font-bold text-emerald-400">2.5× ATR (RR 1:1.0) • Skip 12–15 UTC</span></div>
+          <div class="flex justify-between"><span class="tf-text-muted">Sinkron Live = Backtest</span><span class="font-bold text-amber-400">100% Identik (Candle H1 Tutup • C+1)</span></div>
         </div>
       </div>
     </div>
@@ -1379,6 +1387,7 @@ function mountBrokerChart(candles, snrLevels, positions) {
 
   S.lwChart = chart;
   S.lwCandleSeries = series;
+  S.lwEmaSeries = null;
   S.lwPriceLines = [];
   S.lwSnrSeries = [];
   S.lwOrderSeries = [];
@@ -1405,6 +1414,29 @@ function mountBrokerChart(candles, snrLevels, positions) {
   series.setData(visible);
   if (S.lwDaySep) S.lwDaySep.setCandles(visible);
 
+  // Pasang garis Tren EMA 200 (Opsi E3: BUY > EMA200, SELL < EMA200)
+  if (window.TFEngine && visible.length >= 2) {
+    const emaArr = S.btSnrTracker && S.btSnrTracker.ema200 && S.btSnrTracker.ema200.length >= visible.length
+      ? S.btSnrTracker.ema200
+      : window.TFEngine.computeEma200Series(visible);
+    const emaSer = chart.addLineSeries({
+      color: 'rgba(129, 140, 248, 0.72)',
+      lineWidth: 1.5,
+      lineStyle: 0,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      crosshairMarkerVisible: false,
+      title: 'EMA 200',
+      autoscaleInfoProvider: () => null,
+    });
+    const emaPts = [];
+    for (let i = 0; i < visible.length; i++) {
+      emaPts.push({ time: visible[i].time, value: Number(emaArr[i].toFixed(2)) });
+    }
+    emaSer.setData(emaPts);
+    S.lwEmaSeries = emaSer;
+  }
+
   // Hitung SNR secara dinamis untuk visible candles (100% presisi indicators.ts!)
   const dynamicSnr = window.TFEngine
     ? window.TFEngine.calculateSNRLevels(visible)
@@ -1425,10 +1457,16 @@ function mountBrokerChart(candles, snrLevels, positions) {
       S.btPickMode = false;
       S.btOrders = [];
       S.btActiveOrders = [];
+      S.btRecentSl = [];
       S.btRealizedPnl = 0;
       S.btSeq = 1;
       const sliced = formatted.slice(0, S.btIdx);
       series.setData(sliced);
+      if (S.lwEmaSeries && S.btSnrTracker && S.btSnrTracker.ema200) {
+        const ep = [];
+        for (let i = 0; i < sliced.length; i++) ep.push({ time: sliced[i].time, value: Number(S.btSnrTracker.ema200[i].toFixed(2)) });
+        S.lwEmaSeries.setData(ep);
+      }
       S.lastSnrSig = '';
       S.btDynamicSnr = window.TFEngine ? window.TFEngine.calculateSNRLevels(sliced) : [];
       syncChartOverlays(sliced, S.btDynamicSnr, S.btOrders, S.execution?.positions || [], false);
@@ -1672,11 +1710,13 @@ function ensureSnrTracker(allCandles) {
 }
 
 /**
- * stepBacktestEngine — 100% REAL LIVE EXECUTION O(1) (ZERO LOOK-AHEAD + OPSI 1 PRA-ENTRY + FIXED TP/SL!)
- * - Mengevaluasi HANYA order aktif (maks 2 order) sehingga 130.969 bar (2004–2026) berjalan super cepat O(N)!
- * - Filter Pra-Entry Opsi 1:
- *   1. Jeda pasang pending limit baru pada jam rawan News Overlap 12:00-15:59 UTC (19:00-22:59 WIB).
- *   2. Tolak setup dengan jarak SL alami > 250 pips ($25.00) sebelum order dipasang.
+ * stepBacktestEngine — 100% REAL LIVE PARITY OPSI E3 (IDENTIK BIT-FOR-BIT DENGAN BACKEND liveStrategyRunner.ts!)
+ * - Zero Look-Ahead: Order dipasang setelah candle H1 tutup (C), baru bisa terjemput di candle C+1 dst.
+ * - Filter Tren EMA 200: BUY LIMIT hanya jika Close > EMA200, SELL LIMIT hanya jika Close < EMA200.
+ * - Konfirmasi Candlestick di SNR: Rejection >= 35% / Pin Bar / Engulfing / RBS-SBR Retest.
+ * - Cooldown SL 48 Jam: Tidak re-entry pada level SNR yang baru kena SL (radius max($5, 2x ATR14)).
+ * - SL Adaptif 2.5x ATR(14) (15p..250p) + Fixed TP RR 1:1.0 (NOL intervensi saat running!).
+ * - Skip Pasang Order Baru pada News Overlap 12:00-15:59 UTC (19:00-22:59 WIB).
  */
 function stepBacktestEngine(allCandles, endIdx) {
   if (!window.TFEngine || !allCandles || endIdx < 20) return;
@@ -1698,12 +1738,16 @@ function stepBacktestEngine(allCandles, endIdx) {
         nextActive.push(updated);
       } else if (updated.status === 'CLOSED_TP' || updated.status === 'CLOSED_SL') {
         S.btRealizedPnl += Number(updated.pnl || 0);
+        if (updated.status === 'CLOSED_SL') {
+          S.btRecentSl.push({ type: updated.type, price: Number(updated.entryPrice), time: Number(candle.time) });
+          if (S.btRecentSl.length > 25) S.btRecentSl.shift();
+        }
       }
     }
     S.btActiveOrders = nextActive;
   }
 
-  // 2. Cek kuota arah & jendela News Overlap SEBELUM menghitung SNR (hemat ~70% CPU pada 130k bar!)
+  // 2. Cek kuota arah & jendela News Overlap SEBELUM menghitung SNR (hemat CPU pada 130k bar!)
   const hasBuy = S.btActiveOrders.some((o) => o.type === 'BUY');
   const hasSell = S.btActiveOrders.some((o) => o.type === 'SELL');
   let activeCount = S.btActiveOrders.length;
@@ -1713,81 +1757,55 @@ function stepBacktestEngine(allCandles, endIdx) {
 
   if ((activeCount >= 2 || inNewsWindow) && !isFinalBar) return;
 
-  // 3. Hitung SNR dinamis super cepat via precomputed pivot tracker
+  // 3. Hitung SNR dinamis + EMA200 + ATR14 via precomputed tracker
   const tracker = ensureSnrTracker(allCandles);
   const dynamicSnr = tracker ? tracker.getLevelsAt(endIdx) : window.TFEngine.calculateSNRLevels(allCandles.slice(0, endIdx));
   S.btDynamicSnr = dynamicSnr;
 
   if (activeCount >= 2 || inNewsWindow || dynamicSnr.length === 0) return;
 
-  // 4. Hitung Equity & Lot Margin Used 2% terbaru (compounding dinamis mengikuti Equity!)
+  const ema200Val = tracker ? tracker.getEma200At(endIdx) : Number(candle.close);
+  const atr14Val = tracker ? tracker.getAtr14At(endIdx) : 2.5;
+
+  // 4. Evaluasi Sinyal Opsi E3 (100% identik dengan backend Live Auto-Entry!)
+  const setups = window.TFEngine.evaluateOpsiE3OnClosedCandle({
+    candle,
+    prevCandle,
+    snrLevels: dynamicSnr,
+    ema200Val,
+    atr14Val,
+    hasBuy,
+    hasSell,
+    recentSl: S.btRecentSl,
+  });
+
+  if (!setups.length) return;
   const curEq = getBtCurrentEquityAndLot();
-  const allSupports = dynamicSnr.filter((l) => l.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice);
-  const allResistances = dynamicSnr.filter((l) => l.type === 'RESISTANCE').sort((a, b) => a.basePrice - b.basePrice);
-  const sess = window.TFEngine.getXauusdSession(candle.time);
-  const maxSlPips = Number(S.patenRules?.maxSlPips || 250);
 
-  // Standing BUY LIMIT di Support S1 (di bawah harga pasar 10p..250p, dan Filter Opsi 1 #2: SL <= 250p!)
-  if (!hasBuy && activeCount < 2) {
-    const s1 = allSupports.find((s) => s.basePrice < candle.close - 1.0 && candle.close - s.basePrice <= 25.0);
-    if (s1) {
-      const plan = window.TFEngine.calculateBestSNRTpSl('BUY', s1.basePrice, allSupports, allResistances, candle, prevCandle, 'LIMIT');
-      if (plan && Number(plan.riskPips || 0) <= maxSlPips) {
-        const ord = {
-          _idx: S.btOrders.length,
-          id: `bt_${S.btSeq}_${candle.time}`,
-          no: S.btSeq++,
-          type: 'BUY',
-          executionType: 'LIMIT',
-          status: 'PENDING',
-          lot: curEq.lot,
-          entryPrice: s1.basePrice,
-          stopLoss: plan.stopLoss,
-          takeProfit: plan.takeProfit,
-          entryTime: candle.time,
-          snrLevelName: s1.name,
-          patternLabel: 'Standing Limit S1',
-          sessionName: sess.name,
-          riskPips: plan.riskPips,
-          rewardPips: plan.rewardPips,
-          rrRatio: plan.rrRatio,
-        };
-        S.btOrders.push(ord);
-        S.btActiveOrders.push(ord);
-        activeCount++;
-      }
-    }
-  }
-
-  // Standing SELL LIMIT di Resistance R1 (di atas harga pasar 10p..250p, dan Filter Opsi 1 #2: SL <= 250p!)
-  if (!hasSell && activeCount < 2) {
-    const r1 = allResistances.find((r) => r.basePrice > candle.close + 1.0 && r.basePrice - candle.close <= 25.0);
-    if (r1) {
-      const plan = window.TFEngine.calculateBestSNRTpSl('SELL', r1.basePrice, allSupports, allResistances, candle, prevCandle, 'LIMIT');
-      if (plan && Number(plan.riskPips || 0) <= maxSlPips) {
-        const ord = {
-          _idx: S.btOrders.length,
-          id: `bt_${S.btSeq}_${candle.time}`,
-          no: S.btSeq++,
-          type: 'SELL',
-          executionType: 'LIMIT',
-          status: 'PENDING',
-          lot: curEq.lot,
-          entryPrice: r1.basePrice,
-          stopLoss: plan.stopLoss,
-          takeProfit: plan.takeProfit,
-          entryTime: candle.time,
-          snrLevelName: r1.name,
-          patternLabel: 'Standing Limit R1',
-          sessionName: sess.name,
-          riskPips: plan.riskPips,
-          rewardPips: plan.rewardPips,
-          rrRatio: plan.rrRatio,
-        };
-        S.btOrders.push(ord);
-        S.btActiveOrders.push(ord);
-      }
-    }
+  for (let i = 0; i < setups.length; i++) {
+    const st = setups[i];
+    if (S.btActiveOrders.length >= 2) break;
+    const ord = {
+      _idx: S.btOrders.length,
+      id: `bt_${S.btSeq}_${candle.time}`,
+      no: S.btSeq++,
+      type: st.type,
+      executionType: 'LIMIT',
+      status: 'PENDING',
+      lot: curEq.lot,
+      entryPrice: st.entryPrice,
+      stopLoss: st.stopLoss,
+      takeProfit: st.takeProfit,
+      entryTime: candle.time,
+      snrLevelName: st.snrLevelName,
+      patternLabel: st.patternLabel,
+      sessionName: st.sessionName,
+      riskPips: st.riskPips,
+      rewardPips: st.rewardPips,
+      rrRatio: st.rrRatio,
+    };
+    S.btOrders.push(ord);
+    S.btActiveOrders.push(ord);
   }
 }
 
@@ -1819,11 +1837,12 @@ window.openVisualBacktest = async function () {
 
   const cs = S.chartData?.candles || [];
   S.btSnrTracker = window.TFEngine ? window.TFEngine.createFastSnrTracker(cs) : null;
-  // Mulai langsung dari candle paling awal (Bar 25 -> 11 Jun 2004 di Database Chart) agar mudah backtest penuh!
-  S.btStartIdx = Math.min(cs.length, 25);
+  // Mulai dari Bar 200 agar EMA200 sudah matang sejak bar pertama (100% sinkron Live!)
+  S.btStartIdx = Math.min(cs.length, cs.length >= 205 ? 200 : 25);
   S.btIdx = S.btStartIdx;
   S.btOrders = [];
   S.btActiveOrders = [];
+  S.btRecentSl = [];
   S.btRealizedPnl = 0;
   S.btSeq = 1;
   if (cs.length >= 25) stepBacktestEngine(cs, S.btIdx);
@@ -1836,6 +1855,7 @@ window.closeVisualBacktest = function () {
   S.btPickMode = false;
   S.btOrders = [];
   S.btActiveOrders = [];
+  S.btRecentSl = [];
   S.btRealizedPnl = 0;
   toast('Backtest ditutup tanpa menyimpan data ke Jurnal Transaksi.');
   renderCurrentPage();
@@ -1851,14 +1871,20 @@ window.btJumpStart = function () {
   updateBtPlayBtnVisual(false);
   const cs = S.chartData?.candles || [];
   S.btSnrTracker = window.TFEngine ? window.TFEngine.createFastSnrTracker(cs) : null;
-  S.btIdx = Math.min(cs.length, 25);
+  S.btIdx = Math.min(cs.length, cs.length >= 205 ? 200 : 25);
   S.btOrders = [];
   S.btActiveOrders = [];
+  S.btRecentSl = [];
   S.btRealizedPnl = 0;
   S.btSeq = 1;
   stepBacktestEngine(cs, S.btIdx);
   const visible = cs.slice(0, S.btIdx);
   if (S.lwCandleSeries) S.lwCandleSeries.setData(visible);
+  if (S.lwEmaSeries && S.btSnrTracker && S.btSnrTracker.ema200) {
+    const ep = [];
+    for (let i = 0; i < visible.length; i++) ep.push({ time: visible[i].time, value: Number(S.btSnrTracker.ema200[i].toFixed(2)) });
+    S.lwEmaSeries.setData(ep);
+  }
   S.lastSnrSig = '';
   syncChartOverlays(visible, S.btDynamicSnr, S.btOrders, S.execution?.positions || [], false);
   updateBtUi();
@@ -1871,7 +1897,7 @@ window.btJumpEnd = function () {
   ensureSnrTracker(cs);
   const remaining = cs.length - S.btIdx;
 
-  // Untuk dataset raksasa (> 6.000 bar, mis. 130.969 bar 2004–2026), proses dalam chunk non-blocking agar UI 100% responsif!
+  // Untuk dataset raksasa (> 6.000 bar, mis. 130.974 bar 2004–2026), proses dalam chunk non-blocking agar UI 100% responsif!
   if (remaining > 6000) {
     S.btPlaying = true;
     const chunkRun = () => {
@@ -1890,10 +1916,15 @@ window.btJumpEnd = function () {
       } else {
         S.btPlaying = false;
         if (S.lwCandleSeries) S.lwCandleSeries.setData(cs);
+        if (S.lwEmaSeries && S.btSnrTracker && S.btSnrTracker.ema200) {
+          const ep = [];
+          for (let i = 0; i < cs.length; i++) ep.push({ time: cs[i].time, value: Number(S.btSnrTracker.ema200[i].toFixed(2)) });
+          S.lwEmaSeries.setData(ep);
+        }
         S.lastSnrSig = '';
         syncChartOverlays(cs, S.btDynamicSnr, S.btOrders, S.execution?.positions || [], true);
         updateBtUi();
-        toast(`Backtest selesai seluruh ${cs.length.toLocaleString('id-ID')} bar H1!`);
+        toast(`Backtest Opsi E3 selesai seluruh ${cs.length.toLocaleString('id-ID')} bar H1!`);
       }
     };
     chunkRun();
@@ -1905,6 +1936,11 @@ window.btJumpEnd = function () {
     stepBacktestEngine(cs, S.btIdx);
   }
   if (S.lwCandleSeries) S.lwCandleSeries.setData(cs);
+  if (S.lwEmaSeries && S.btSnrTracker && S.btSnrTracker.ema200) {
+    const ep = [];
+    for (let i = 0; i < cs.length; i++) ep.push({ time: cs[i].time, value: Number(S.btSnrTracker.ema200[i].toFixed(2)) });
+    S.lwEmaSeries.setData(ep);
+  }
   S.lastSnrSig = '';
   syncChartOverlays(cs, S.btDynamicSnr, S.btOrders, S.execution?.positions || [], true);
   updateBtUi();
@@ -1921,6 +1957,9 @@ window.btStep = function () {
   S.btIdx++;
   stepBacktestEngine(cs, S.btIdx);
   if (S.lwCandleSeries) S.lwCandleSeries.update(c);
+  if (S.lwEmaSeries && S.btSnrTracker && S.btSnrTracker.ema200) {
+    S.lwEmaSeries.update({ time: Number(c.time), value: Number(S.btSnrTracker.ema200[S.btIdx - 1].toFixed(2)) });
+  }
   syncChartOverlays(cs.slice(0, S.btIdx), S.btDynamicSnr, S.btOrders, S.execution?.positions || [], S.btIdx >= cs.length);
   updateBtUi();
 };
@@ -1966,8 +2005,12 @@ function btRunBatchFrame() {
   S.btFrameCount = (S.btFrameCount || 0) + 1;
   if (S.lwCandleSeries) {
     // Incremental O(1) append jauh lebih cepat daripada rebuild full setData() setiap frame!
+    const emaArr = S.btSnrTracker && S.btSnrTracker.ema200;
     for (let j = startB; j < S.btIdx; j++) {
       S.lwCandleSeries.update(cs[j]);
+      if (S.lwEmaSeries && emaArr && j < emaArr.length) {
+        S.lwEmaSeries.update({ time: Number(cs[j].time), value: Number(emaArr[j].toFixed(2)) });
+      }
     }
   }
 
@@ -2605,7 +2648,7 @@ async function renderStatistikPage(stage, acc) {
           <i class="bi bi-lock-fill text-amber-400"></i>
           <span>Dashboard Statistik Lengkap (${esc(acc.platform)} #${esc(acc.login)})</span>
         </div>
-        <div class="tf-text-muted">Rule Paten Opsi 1: LIMIT ONLY • H1 • Max SL 250p • Skip Pasang 12–15 UTC • Fixed TP/SL (Tanpa Intervensi) • Margin Used 2% (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
+        <div class="tf-text-muted">Rule Paten Opsi E3 (100% Sinkron Live = Backtest): LIMIT ONLY • H1 • EMA200 Trend • Konfirmasi Rejection/PinBar/Engulfing • Cooldown SL 48J • SL 2.5× ATR (RR 1:1.0) • Skip 12–15 UTC • Fixed TP/SL • Margin Used 2% (${autoLot.toFixed(2)} Lot) • (${k.validTrades || 0} valid / ${k.totalTrades || 0} total).</div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="openPage('sop')" class="px-3 py-1.5 rounded-xl tf-surface-2 font-bold cursor-pointer">Aturan Baku →</button>
@@ -2990,29 +3033,30 @@ function renderSopPage(stage) {
     <div class="tf-surface rounded-2xl p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — Aturan Baku Paten (Opsi 1)</h2>
-          <p class="text-xs tf-text-muted mt-0.5">Seluruh parameter strategi terkunci permanen (read-only) &amp; diterapkan seragam pada Backtest Visual H1 maupun eksekusi Live MT4/MT5.</p>
+          <h2 class="font-heading font-bold text-lg">ForgeSNR Matrix Protocol™ — Aturan Baku Paten (Opsi E3 • 100% Live = Backtest)</h2>
+          <p class="text-xs tf-text-muted mt-0.5">Seluruh parameter strategi terkunci permanen (read-only) &amp; dijalankan oleh rumus identik bit-for-bit pada Visual Backtest H1 maupun Auto-Entry Live MT4/MT5 (Zero Look-Ahead, hanya evaluasi candle H1 yang baru tutup).</p>
         </div>
-        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>Terkunci Paten • Opsi 1</span>
+        <span class="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 text-xs font-bold"><i class="bi bi-lock-fill mr-1"></i>Terkunci Paten • Opsi E3</span>
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Pair &amp; Timeframe</div><div class="font-heading font-bold text-sm mt-1">XAUUSD • H1 Baku</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Pair &amp; Timeframe</div><div class="font-heading font-bold text-sm mt-1">XAUUSD • H1 Baku (Candle Tutup)</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Mode Order &amp; Kuota</div><div class="font-heading font-bold text-sm mt-1 text-amber-400">LIMIT ONLY (Maks 1 BUY &amp; 1 SELL)</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SNR Lookback</div><div class="font-heading font-bold text-sm mt-1">${r.lookbackBars || 1500} Bar • Ekor &amp; Body</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Batasan SL &amp; RR (Opsi 1)</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">Max SL ${r.maxSlPips || 250}p ($${Number(r.maxSlDist || 25).toFixed(0)}) • RR 1:1–1:3</div></div>
-        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Risk &amp; Lot Formula</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Margin Used 2% • No Martingale</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Filter Tren &amp; Konfirmasi</div><div class="font-heading font-bold text-sm mt-1 text-indigo-400">EMA 200 + Rejection / PinBar / Engulfing</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">SL Adaptif &amp; Fixed TP</div><div class="font-heading font-bold text-sm mt-1 text-sky-400">SL 2.5× ATR(14) (Max 250p) • Fixed RR 1:1.0</div></div>
+        <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Cooldown &amp; Risk Lot</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Cooldown SL 48J • Margin Used 2%</div></div>
         <div class="p-3.5 rounded-2xl tf-surface-2"><div class="tf-text-muted text-[11px]">Eksekusi Posisi Running</div><div class="font-heading font-bold text-sm mt-1 text-emerald-400">Fixed TP/SL • Tanpa Intervensi</div></div>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2 border border-sky-500/25">
-          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry Opsi 1 (Anti-Loss &amp; Anti-Duplikat)</div>
+          <div class="font-heading font-bold text-sm text-sky-400"><i class="bi bi-shield-check mr-1"></i>Aturan Pra-Entry Opsi E3 (100% Real Live = Backtest)</div>
           <ul class="space-y-1.5 tf-text-muted list-disc pl-4">
-            <li><strong class="text-slate-200">Tolak SL Jumbo (&gt; 250 pips / $25.00):</strong> Setup dengan jarak SL alami di atas 250p langsung dilewati sebelum order dipasang (menghindari SL raksasa -340p s/d -490p).</li>
-            <li><strong class="text-slate-200">Jeda Pasang Order Jam News Overlap (12:00–15:59 UTC / 19:00–22:59 WIB):</strong> Tidak memasang pending limit baru saat volatilitas berita USD / NY Open.</li>
-            <li><strong class="text-slate-200">Tanpa Intervensi Saat Running (Strict Fixed TP/SL):</strong> Begitu pending order terjemput (<em>OPEN / RUNNING</em>), <strong>TP &amp; SL dikunci mati</strong> — tidak ada breakeven, trailing stop, atau geser TP/SL hingga menyentuh target asli.</li>
-            <li><strong class="text-slate-200">Kuota Arah Unik:</strong> Maksimal 2 posisi/sinyal aktif dengan arah berbeda (<strong>1 BUY + 1 SELL</strong>), tidak boleh dobel pada arah yang sama.</li>
+            <li><strong class="text-slate-200">Filter Tren EMA 200:</strong> <span class="text-emerald-400">BUY LIMIT</span> hanya dibuka saat candle H1 tutup <strong>di atas EMA 200</strong>; <span class="text-rose-400">SELL LIMIT</span> hanya dibuka saat candle H1 tutup <strong>di bawah EMA 200</strong> (anti melawan tren utama).</li>
+            <li><strong class="text-slate-200">Konfirmasi Candlestick di Garis SNR:</strong> Wajib terjadi Rejection Wick ≥ 35%, Pin Bar/Hammer/Shooting Star, Engulfing, atau Retest RBS/SBR pada level S1/R1 (1.500 Bar Lookback).</li>
+            <li><strong class="text-slate-200">Cooldown SL 48 Jam:</strong> Jika suatu level SNR baru saja terkena SL, sistem otomatis menahan re-entry di arah &amp; area harga sama (radius <code>max($5, 2× ATR14)</code>) selama 48 jam agar tidak terkena SL berulang di level jebol.</li>
+            <li><strong class="text-slate-200">SL Adaptif 2.5× ATR(14) &amp; Fixed RR 1:1.0:</strong> Jarak SL otomatis menyesuaikan volatilitas emas dari era $384 (2004) hingga $4.100+ (2026) dengan plafon <code>15p–250p</code>, dan TP dikunci tepat <code>1:1.0</code>.</li>
+            <li><strong class="text-slate-200">Jeda News Overlap (12:00–15:59 UTC / 19:00–22:59 WIB) &amp; Tanpa Intervensi Saat Running:</strong> Tidak memasang limit baru saat News Overlap; begitu order terjemput (<em>RUNNING</em>), TP &amp; SL dikunci mati tanpa BE/trailing.</li>
           </ul>
         </div>
         <div class="p-4 rounded-2xl tf-surface-2 space-y-2">

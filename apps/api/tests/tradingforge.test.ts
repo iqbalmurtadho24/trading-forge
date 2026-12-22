@@ -1,16 +1,25 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getDb, hashApiKey, type SqliteDB } from '../src/db/index.js';
 import { buildServer } from '../src/server.js';
 import {
   calculateMarginUsedLot,
   computeFullAnalytics,
+  detectSnrLevels,
   evaluateOutcomeBlindFilter,
   evaluateSingleOrderOnCandle,
+  type Candle,
   type TradeRecord,
 } from '../src/engine/snrEngine.js';
+import {
+  computeAtr14Series,
+  computeEma200Series,
+  evaluateOpsiE3OnClosedCandle,
+  runLiveAutoEntryForAccount,
+} from '../src/engine/liveStrategyRunner.js';
 import { PATEN_RULES } from '../src/config/patenRules.js';
 
 const tempFiles: string[] = [];
@@ -492,5 +501,156 @@ describe('TradingForge v4 — Multi-Account MT4/MT5, Legacy API Key, Kill-Switch
     expect(hashApiKey(legacyKey)).toHaveLength(64);
     await appReopened.close();
     dbReopened.close();
+  });
+
+  it('guarantees 100% bit-for-bit parity between Backend Live Auto-Entry (Opsi E3) and Frontend Visual Backtest engine', async () => {
+    // Load frontend browser engine (apps/web/snr-backtest-engine.js) in vm sandbox
+    const webEnginePath = path.resolve(process.cwd(), '../web/snr-backtest-engine.js');
+    const sandbox: { window: Record<string, any> } = { window: {} };
+    vm.runInNewContext(fs.readFileSync(webEnginePath, 'utf8'), sandbox);
+    const TF = sandbox.window.TFEngine;
+
+    // Build deterministic 260-bar H1 uptrend dataset ending with a crisp Bullish Support Rejection candle (outside 12-15 UTC)
+    const startTs = Math.floor(Date.UTC(2026, 4, 1, 0, 0, 0) / 1000);
+    const candles: Candle[] = [];
+    for (let i = 0; i < 260; i++) {
+      const t = startTs + i * 3600;
+      // Gentle uptrend with clear swing lows & swing highs for SNR pivots
+      const wave = Math.sin(i / 6) * 8;
+      const base = 3200 + i * 0.6 + wave;
+      const o = Number(base.toFixed(2));
+      const c = Number((base + (i % 2 === 0 ? 2.2 : -1.4)).toFixed(2));
+      const h = Number((Math.max(o, c) + 3.0).toFixed(2));
+      const l = Number((Math.min(o, c) - 3.0).toFixed(2));
+      candles.push({ time: t, open: o, high: h, low: l, close: c, volume: 100 });
+    }
+
+    // Force bar 258 (closedIdx) to sit at 08:00 UTC (valid session), above EMA200, touching S1 with a >40% lower rejection wick
+    const closedIdx = 258;
+    const preSnr = detectSnrLevels(candles.slice(0, closedIdx));
+    const s1 = preSnr.filter((x) => x.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice)[0];
+    expect(s1).toBeTruthy();
+    const validTs = Math.floor(Date.UTC(2026, 4, 15, 8, 0, 0) / 1000);
+    candles[closedIdx] = {
+      time: validTs,
+      open: Number((s1.basePrice + 4.5).toFixed(2)),
+      high: Number((s1.basePrice + 6.5).toFixed(2)),
+      low: Number((s1.basePrice - 0.5).toFixed(2)),
+      close: Number((s1.basePrice + 5.5).toFixed(2)),
+      volume: 250,
+    };
+    // Unclosed forming candle at index 259
+    candles[259] = {
+      time: validTs + 3600,
+      open: candles[closedIdx].close,
+      high: candles[closedIdx].close + 1,
+      low: candles[closedIdx].close - 0.5,
+      close: candles[closedIdx].close + 0.5,
+      volume: 10,
+    };
+
+    const sliceClosed = candles.slice(0, closedIdx + 1);
+    const beEma = computeEma200Series(sliceClosed)[closedIdx];
+    const beAtr = computeAtr14Series(sliceClosed)[closedIdx];
+    const feEma = TF.computeEma200Series(sliceClosed)[closedIdx];
+    const feAtr = TF.computeAtr14Series(sliceClosed)[closedIdx];
+
+    expect(beEma).toBeCloseTo(feEma, 8);
+    expect(beAtr).toBeCloseTo(feAtr, 8);
+
+    const beSnr = detectSnrLevels(sliceClosed);
+    const feSnr = TF.calculateSNRLevels(sliceClosed);
+    expect(beSnr.length).toBe(feSnr.length);
+
+    const beSignals = evaluateOpsiE3OnClosedCandle({
+      candles: sliceClosed,
+      closedIdx,
+      snrLevels: beSnr,
+      ema200Val: beEma,
+      atr14Val: beAtr,
+      hasBuy: false,
+      hasSell: false,
+      recentSl: [],
+    });
+
+    const feSignals = TF.evaluateOpsiE3OnClosedCandle({
+      candle: sliceClosed[closedIdx],
+      prevCandle: sliceClosed[closedIdx - 1],
+      snrLevels: feSnr,
+      ema200Val: feEma,
+      atr14Val: feAtr,
+      hasBuy: false,
+      hasSell: false,
+      recentSl: [],
+    });
+
+    expect(beSignals.length).toBe(1);
+    expect(feSignals.length).toBe(1);
+    expect(beSignals[0].type).toBe(feSignals[0].type);
+    expect(beSignals[0].entryPrice).toBe(feSignals[0].entryPrice);
+    expect(beSignals[0].stopLoss).toBe(feSignals[0].stopLoss);
+    expect(beSignals[0].takeProfit).toBe(feSignals[0].takeProfit);
+    expect(beSignals[0].riskPips).toBe(feSignals[0].riskPips);
+    expect(beSignals[0].rewardPips).toBe(feSignals[0].rewardPips);
+
+    // Verify 48h SL Cooldown blocks re-entry at the exact same level in BOTH backend & frontend!
+    const recentSl = [{ type: 'BUY' as const, price: beSignals[0].entryPrice, time: validTs - 3600 * 6 }];
+    const beBlocked = evaluateOpsiE3OnClosedCandle({
+      candles: sliceClosed,
+      closedIdx,
+      snrLevels: beSnr,
+      ema200Val: beEma,
+      atr14Val: beAtr,
+      hasBuy: false,
+      hasSell: false,
+      recentSl,
+    });
+    const feBlocked = TF.evaluateOpsiE3OnClosedCandle({
+      candle: sliceClosed[closedIdx],
+      prevCandle: sliceClosed[closedIdx - 1],
+      snrLevels: feSnr,
+      ema200Val: feEma,
+      atr14Val: feAtr,
+      hasBuy: false,
+      hasSell: false,
+      recentSl,
+    });
+    expect(beBlocked).toHaveLength(0);
+    expect(feBlocked).toHaveLength(0);
+
+    // Verify Live Auto-Entry queues the exact same signal once per closed H1 candle (never double-fires!)
+    const dbPath = makeTempDbPath();
+    const db = getDb(dbPath);
+    const app = await buildServer({ db, enableCron: false });
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/accounts',
+      payload: { label: 'MT5 Parity Test', platform: 'MT5', login: 999001, balance: 50000, equity: 50000, leverage: 100, executionEnabled: true },
+    });
+    const accId = createRes.json().account.id as string;
+    const stmt = db.prepare(
+      `INSERT OR REPLACE INTO broker_charts (account_id, symbol, timeframe, time, open, high, low, close, volume)
+       VALUES (?, 'XAUUSD', '1h', ?, ?, ?, ?, ?, ?)`
+    );
+    db.exec('BEGIN');
+    for (const c of candles) stmt.run(accId, c.time, c.open, c.high, c.low, c.close, c.volume || 0);
+    db.exec('COMMIT');
+
+    const run1 = await runLiveAutoEntryForAccount(db, accId);
+    expect(run1.queued).toBe(1);
+    expect(run1.evaluatedBarTime).toBe(validTs);
+
+    // Calling again on the same closed bar MUST queue 0 (idempotent per H1 bar!)
+    const run2 = await runLiveAutoEntryForAccount(db, accId);
+    expect(run2.queued).toBe(0);
+
+    const queuedRow = db.prepare('SELECT * FROM signals WHERE account_id = ?').get(accId) as Record<string, any>;
+    expect(queuedRow.order_type).toBe('BUY_LIMIT');
+    expect(Number(queuedRow.entry_price)).toBe(feSignals[0].entryPrice);
+    expect(Number(queuedRow.stop_loss)).toBe(feSignals[0].stopLoss);
+    expect(Number(queuedRow.take_profit)).toBe(feSignals[0].takeProfit);
+
+    await app.close();
+    db.close();
   });
 });

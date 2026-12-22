@@ -13,6 +13,7 @@ import {
   appendLiveCandleToInternalChart,
   updateInternalChartWithBid,
 } from '../engine/chartAutoSync.js';
+import { runLiveAutoEntryForAccount } from '../engine/liveStrategyRunner.js';
 
 interface AccountRow {
   id: string;
@@ -264,6 +265,11 @@ export async function handleEaHeartbeat(db: SqliteDB, body: Record<string, any>,
     db.prepare('SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ?').get(acc.id) as { c: number }
   ).c;
 
+  // LIVE AUTO-ENTRY OPSI E3: Evaluasi otomatis candle H1 yang baru tutup (Zero Look-Ahead, 100% sama dengan Visual Backtest!)
+  if (candleCount >= 202 && acc.execution_enabled === 1) {
+    void runLiveAutoEntryForAccount(db, acc.id).catch(() => {});
+  }
+
   return {
     statusCode: 200,
     payload: {
@@ -344,6 +350,10 @@ export function handleEaSyncCandles(db: SqliteDB, body: Record<string, any>) {
   const totalBars = (
     db.prepare('SELECT COUNT(*) as c FROM broker_charts WHERE account_id = ?').get(acc.id) as { c: number }
   ).c;
+
+  if (totalBars >= 202 && acc.execution_enabled === 1) {
+    void runLiveAutoEntryForAccount(db, acc.id).catch(() => {});
+  }
 
   return {
     statusCode: 200,

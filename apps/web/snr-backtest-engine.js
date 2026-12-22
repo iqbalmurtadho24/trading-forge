@@ -5,8 +5,71 @@
   'use strict';
 
   const MAX_TP_SL_DIST = 50.0; // 500 pips ($50.00 di XAUUSD)
+  const MAX_SL_DIST = 25.0;    // 250 pips ($25.00 batas atas SL Opsi E3)
+  const EMA_TREND_PERIOD = 200;
+  const ATR_PERIOD = 14;
+  const ATR_SL_MULT = 2.5;
+  const FIXED_RR = 1.0;
+  const SL_COOLDOWN_HOURS = 48;
   const SECONDS_24H = 24 * 3600;
   const SECONDS_48H = 48 * 3600;
+
+  /**
+   * 0B. Indikator EMA 200 & ATR 14 (Wilder) — 100% IDENTIK BIT-FOR-BIT dengan backend liveStrategyRunner.ts!
+   */
+  function computeEma200Series(candles, period) {
+    const p = period || EMA_TREND_PERIOD;
+    const n = candles ? candles.length : 0;
+    const out = new Float64Array(n);
+    if (n === 0) return out;
+    const k = 2 / (p + 1);
+    out[0] = Number(candles[0].close);
+    for (let i = 1; i < n; i++) {
+      out[i] = Number(candles[i].close) * k + out[i - 1] * (1 - k);
+    }
+    return out;
+  }
+
+  function computeAtr14Series(candles, period) {
+    const p = period || ATR_PERIOD;
+    const n = candles ? candles.length : 0;
+    const out = new Float64Array(n);
+    if (n === 0) return out;
+    out[0] = Math.max(0.1, Number(candles[0].high) - Number(candles[0].low));
+    for (let i = 1; i < n; i++) {
+      const h = Number(candles[i].high);
+      const l = Number(candles[i].low);
+      const pc = Number(candles[i - 1].close);
+      const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+      out[i] = i < p ? (out[i - 1] * i + tr) / (i + 1) : (out[i - 1] * (p - 1) + tr) / p;
+    }
+    return out;
+  }
+
+  function buildAtrFixedTpSl(type, entryPrice, atr14Value) {
+    const atr = Math.max(1.5, Number(atr14Value || 1.5));
+    const slDist = Number(Math.min(MAX_SL_DIST, Math.max(1.5, atr * ATR_SL_MULT)).toFixed(2));
+    const tpDist = Number((slDist * FIXED_RR).toFixed(2));
+    const riskPips = Math.round(slDist * 10);
+    const rewardPips = Math.round(tpDist * 10);
+    if (riskPips <= 0 || riskPips > 250) return null;
+    const stopLoss = Number((type === 'BUY' ? entryPrice - slDist : entryPrice + slDist).toFixed(2));
+    const takeProfit = Number((type === 'BUY' ? entryPrice + tpDist : entryPrice - tpDist).toFixed(2));
+    return { stopLoss, takeProfit, riskPips, rewardPips, rrRatio: FIXED_RR };
+  }
+
+  function isOnSlCooldown48h(recentSl, type, entryPrice, barTime, atr14Value) {
+    if (!recentSl || !recentSl.length) return false;
+    const cdSec = SL_COOLDOWN_HOURS * 3600;
+    const band = Math.max(5.0, Number(atr14Value || 1.5) * 2.0);
+    for (let i = recentSl.length - 1; i >= 0; i--) {
+      const r = recentSl[i];
+      if (r.type === type && barTime >= r.time && barTime - r.time <= cdSec && Math.abs(r.price - entryPrice) <= band) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /**
    * 0A. Sesi Emas XAUUSD — Persis snrConfirmationEngine.ts (getXAUUSDSession)
@@ -314,10 +377,25 @@
       }
     }
 
+    // Prekomputasi EMA200 & ATR14 sekali (O(N)) agar sinkron 100% dengan backend Live Auto-Entry!
+    const ema200 = computeEma200Series(allCandles, EMA_TREND_PERIOD);
+    const atr14 = computeAtr14Series(allCandles, ATR_PERIOD);
+
     let lastEndIdx = -1;
+    let pPtr = 0;
     let cachedLevels = [];
 
     return {
+      ema200,
+      atr14,
+      getEma200At(endIdx) {
+        if (endIdx <= 0 || endIdx > n) return 0;
+        return ema200[endIdx - 1];
+      },
+      getAtr14At(endIdx) {
+        if (endIdx <= 0 || endIdx > n) return 1.5;
+        return atr14[endIdx - 1];
+      },
       getLevelsAt(endIdx) {
         // endIdx = jumlah candle yang terlihat (visibleCandles.length)
         if (endIdx < pivotLeft + pivotRight + 1) return [];
@@ -325,8 +403,14 @@
         const lastBar = allCandles[endIdx - 1];
         const currentPrice = Number(lastBar.close);
 
-        // Cache: jika belum ada pivot baru dikonfirmasi & harga masih di dalam jarak R1/S1 (bukan breakout), cukup perbarui distancePips
-        if (lastEndIdx > 0 && endIdx - lastEndIdx <= 3 && cachedLevels.length > 0) {
+        // Jika endIdx melompat mundur (Awal / Pilih Bar di Chart), reset pointer
+        if (endIdx < lastEndIdx) {
+          pPtr = 0;
+          cachedLevels = [];
+        }
+
+        // Cache ringan: jika belum melewati R1/S1, gunakan hasil terbaru (reset tiap 4 bar)
+        if (lastEndIdx > 0 && endIdx >= lastEndIdx && endIdx - lastEndIdx <= 3 && cachedLevels.length > 0) {
           const r1 = cachedLevels.find((l) => l.type === 'RESISTANCE');
           const s1 = cachedLevels.find((l) => l.type === 'SUPPORT');
           const rOk = !r1 || currentPrice < r1.basePrice - 1.0;
@@ -352,6 +436,8 @@
         const minGap = Math.max(1.0, staticSpan / 40);
         const clusterTolerance = Math.max(1.2, minSeparation * 0.35);
         const recentThreshold = endIdx - Math.min(250, Math.floor((endIdx - startIdx) / 2));
+
+        while (pPtr < prePivots.length && prePivots[pPtr].idx < startIdx + pivotLeft) pPtr++;
 
         const clusters = [];
         const addPivot = (price, idx, time, type, clearance) => {
@@ -380,9 +466,8 @@
           }
         };
 
-        for (let i = 0; i < prePivots.length; i++) {
+        for (let i = pPtr; i < prePivots.length; i++) {
           const p = prePivots[i];
-          if (p.idx < startIdx + pivotLeft) continue;
           if (p.confirmedAt >= endIdx) break;
           addPivot(p.price, p.idx, p.time, p.type, p.clearance);
         }
@@ -774,14 +859,156 @@
     return { updatedOrders: updated, newlyOpened, newlyClosed };
   }
 
+  /**
+   * 3C. evaluateOpsiE3OnClosedCandle — 100% IDENTIK BIT-FOR-BIT dengan backend liveStrategyRunner.ts!
+   * - Filter Tren EMA200: BUY hanya di atas EMA200, SELL hanya di bawah EMA200.
+   * - Konfirmasi Candlestick: Rejection >=35% / Pin Bar / Engulfing / RBS-SBR Retest di SNR.
+   * - Cooldown 48 jam di level SNR yang baru kena SL (radius max($5, 2x ATR14)).
+   * - SL Adaptif 2.5x ATR(14) (min 15p, max 250p) + Fixed TP RR 1:1.0 (tanpa intervensi saat running!).
+   * - Skip jam rawan News Overlap 12:00-15:59 UTC (19:00-22:59 WIB).
+   */
+  function evaluateOpsiE3OnClosedCandle(params) {
+    const c = params.candle;
+    const prev = params.prevCandle;
+    const snrLevels = params.snrLevels;
+    const ema200Val = Number(params.ema200Val || 0);
+    const atr14Val = Number(params.atr14Val || 1.5);
+    const hasBuy = Boolean(params.hasBuy);
+    const hasSell = Boolean(params.hasSell);
+    const recentSl = params.recentSl || [];
+
+    if (!c || !snrLevels || snrLevels.length === 0) return [];
+    if (hasBuy && hasSell) return [];
+
+    const utcHour = new Date(Number(c.time) * 1000).getUTCHours();
+    if (utcHour >= 12 && utcHour <= 15) return [];
+
+    const range = Number(c.high) - Number(c.low);
+    if (range <= 0.2) return [];
+
+    const allSupports = snrLevels.filter((l) => l.type === 'SUPPORT').sort((a, b) => b.basePrice - a.basePrice);
+    const allResistances = snrLevels.filter((l) => l.type === 'RESISTANCE').sort((a, b) => a.basePrice - b.basePrice);
+    if (allSupports.length === 0 || allResistances.length === 0) return [];
+
+    const belowS = allSupports.filter((s) => s.basePrice <= c.close);
+    const aboveR = allResistances.filter((r) => r.basePrice >= c.close);
+    const targetS = belowS[0] || allSupports[0];
+    const targetR = aboveR[0] || allResistances[0];
+
+    const sess = getXauusdSession(c.time);
+    const out = [];
+    let activeCount = (hasBuy ? 1 : 0) + (hasSell ? 1 : 0);
+
+    // 1. BUY LIMIT (c.close > EMA200 + Konfirmasi Support / RBS Retest + Bebas Cooldown SL 48J)
+    if (!hasBuy && activeCount < 2 && Number(c.close) > ema200Val && targetS) {
+      const lowerWick = Math.min(c.open, c.close) - c.low;
+      const lowerWickRatio = lowerWick / range;
+      const isBullish = c.close > c.open;
+
+      const isTouchSupport = c.low <= targetS.basePrice + 2.5 && c.close >= targetS.basePrice - 2.5;
+      const isRejection = lowerWickRatio >= 0.35;
+      const isHammer = lowerWickRatio >= 0.30 && c.close >= c.low + range * 0.40;
+      const isEngulfing = prev && isBullish && prev.close < prev.open && c.close >= prev.open && c.low <= targetS.basePrice + 2.0;
+
+      let buyEntry = null;
+      let snrName = targetS.name;
+      let patternLabel = '';
+
+      if (isTouchSupport && (isRejection || isHammer || isEngulfing)) {
+        const dist = c.close - targetS.basePrice;
+        buyEntry = dist > 0 && dist < 1.0 ? Number((c.close - 2.0).toFixed(2)) : Number(targetS.basePrice.toFixed(2));
+        patternLabel = isHammer ? 'Bullish Pin Bar' : isEngulfing ? 'Bullish Engulfing' : 'Support Rejection';
+      } else if (targetR && prev && prev.close > targetR.basePrice + 0.5 && c.low <= targetR.basePrice + 1.5 && c.close >= targetR.basePrice - 1.0) {
+        buyEntry = Number(targetR.basePrice.toFixed(2));
+        snrName = targetR.name;
+        patternLabel = 'RBS Retest';
+      }
+
+      if (buyEntry !== null && !isOnSlCooldown48h(recentSl, 'BUY', buyEntry, Number(c.time), atr14Val)) {
+        const plan = buildAtrFixedTpSl('BUY', buyEntry, atr14Val);
+        if (plan) {
+          out.push({
+            type: 'BUY',
+            executionType: 'LIMIT',
+            entryPrice: buyEntry,
+            stopLoss: plan.stopLoss,
+            takeProfit: plan.takeProfit,
+            snrLevelName: snrName,
+            patternLabel,
+            sessionName: sess.name,
+            riskPips: plan.riskPips,
+            rewardPips: plan.rewardPips,
+            rrRatio: plan.rrRatio,
+            ema200: Number(ema200Val.toFixed(2)),
+            atr14: Number(atr14Val.toFixed(2)),
+          });
+          activeCount++;
+        }
+      }
+    }
+
+    // 2. SELL LIMIT (c.close < EMA200 + Konfirmasi Resistance / SBR Retest + Bebas Cooldown SL 48J)
+    if (!hasSell && activeCount < 2 && Number(c.close) < ema200Val && targetR) {
+      const upperWick = c.high - Math.max(c.open, c.close);
+      const upperWickRatio = upperWick / range;
+      const isBearish = c.close < c.open;
+
+      const isTouchResistance = c.high >= targetR.basePrice - 2.5 && c.close <= targetR.basePrice + 2.5;
+      const isRejection = upperWickRatio >= 0.35;
+      const isShootingStar = upperWickRatio >= 0.30 && c.close <= c.high - range * 0.40;
+      const isBearishEngulfing = prev && isBearish && prev.close > prev.open && c.close <= prev.open && c.high >= targetR.basePrice - 2.0;
+
+      let sellEntry = null;
+      let snrName = targetR.name;
+      let patternLabel = '';
+
+      if (isTouchResistance && (isRejection || isShootingStar || isBearishEngulfing)) {
+        const dist = targetR.basePrice - c.close;
+        sellEntry = dist > 0 && dist < 1.0 ? Number((c.close + 2.0).toFixed(2)) : Number(targetR.basePrice.toFixed(2));
+        patternLabel = isShootingStar ? 'Shooting Star' : isBearishEngulfing ? 'Bearish Engulfing' : 'Resistance Rejection';
+      } else if (targetS && prev && prev.close < targetS.basePrice - 0.5 && c.high >= targetS.basePrice - 1.5 && c.close <= targetS.basePrice + 1.0) {
+        sellEntry = Number(targetS.basePrice.toFixed(2));
+        snrName = targetS.name;
+        patternLabel = 'SBR Retest';
+      }
+
+      if (sellEntry !== null && !isOnSlCooldown48h(recentSl, 'SELL', sellEntry, Number(c.time), atr14Val)) {
+        const plan = buildAtrFixedTpSl('SELL', sellEntry, atr14Val);
+        if (plan) {
+          out.push({
+            type: 'SELL',
+            executionType: 'LIMIT',
+            entryPrice: sellEntry,
+            stopLoss: plan.stopLoss,
+            takeProfit: plan.takeProfit,
+            snrLevelName: snrName,
+            patternLabel,
+            sessionName: sess.name,
+            riskPips: plan.riskPips,
+            rewardPips: plan.rewardPips,
+            rrRatio: plan.rrRatio,
+            ema200: Number(ema200Val.toFixed(2)),
+            atr14: Number(atr14Val.toFixed(2)),
+          });
+        }
+      }
+    }
+
+    return out;
+  }
+
   global.TFEngine = {
     getXauusdSession,
     calculateMarginUsedLot,
+    computeEma200Series,
+    computeAtr14Series,
+    buildAtrFixedTpSl,
     calculateSNRLevels,
     createFastSnrTracker,
     calculateBestSNRTpSl,
     detectHighProbBuySetup,
     detectHighProbSellSetup,
+    evaluateOpsiE3OnClosedCandle,
     evaluateOrdersOnCandle,
   };
 })(window);
