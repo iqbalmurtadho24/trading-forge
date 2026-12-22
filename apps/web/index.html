@@ -252,16 +252,15 @@
     <button type="button" onclick="openPage('chart')" id="bnav-home" class="flex flex-col items-center justify-center min-h-[50px] rounded-xl text-amber-500 font-bold cursor-pointer">
       <i class="bi bi-graph-up-arrow text-base"></i><span class="text-[11px] mt-0.5">Home</span>
     </button>
-    <button type="button" onclick="openAppMobileDrawer(true)" class="flex flex-col items-center justify-center min-h-[50px] rounded-xl tf-text-muted cursor-pointer">
-      <i class="bi bi-search text-base"></i><span class="text-[11px] mt-0.5">Cari</span>
+    <button type="button" onclick="openPage('journal')" id="bnav-journal" class="flex flex-col items-center justify-center min-h-[50px] rounded-xl tf-text-muted cursor-pointer">
+      <i class="bi bi-journal-text text-base"></i><span class="text-[11px] mt-0.5">Jurnal</span>
     </button>
     <div class="flex flex-col items-center justify-center">
       <button type="button" onclick="openAppMobileDrawer(false)" aria-label="Buka semua menu" class="app-fab-center cursor-pointer"><i class="bi bi-grid-fill text-lg"></i></button>
       <span class="text-[10px] font-bold text-amber-500 mt-0.5">Menu</span>
     </div>
-    <button type="button" onclick="toggleAppNotifications(event)" class="relative flex flex-col items-center justify-center min-h-[50px] rounded-xl tf-text-muted cursor-pointer">
-      <span class="relative"><i class="bi bi-bell-fill text-base"></i><span data-app-notif-badge class="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">0</span></span>
-      <span class="text-[11px] mt-0.5">Notif</span>
+    <button type="button" onclick="openPage('statistik')" id="bnav-statistik" class="flex flex-col items-center justify-center min-h-[50px] rounded-xl tf-text-muted cursor-pointer">
+      <i class="bi bi-pie-chart-fill text-base"></i><span class="text-[11px] mt-0.5">Statistik</span>
     </button>
     <button type="button" onclick="requestLogout()" class="flex flex-col items-center justify-center min-h-[50px] rounded-xl text-rose-500 cursor-pointer">
       <i class="bi bi-box-arrow-right text-base"></i><span class="text-[11px] mt-0.5 font-semibold">Keluar</span>
@@ -442,7 +441,7 @@
   </div>
 
   <script src="/app-mobile.js?v=5.0"></script>
-  <script src="/snr-backtest-engine.js?v=6.7"></script>
-  <script src="/app.js?v=6.7"></script>
+  <script src="/snr-backtest-engine.js?v=6.8"></script>
+  <script src="/app.js?v=6.8"></script>
 </body>
 </html>

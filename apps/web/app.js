@@ -634,12 +634,18 @@ window.openPage = async function (page) {
     btn.classList.toggle('hover:bg-[var(--surface-2)]', !active);
   });
 
-  const bHome = document.getElementById('bnav-home');
-  if (bHome) {
-    bHome.classList.toggle('text-amber-500', page === 'chart');
-    bHome.classList.toggle('font-bold', page === 'chart');
-    bHome.classList.toggle('tf-text-muted', page !== 'chart');
-  }
+  [
+    ['bnav-home', 'chart'],
+    ['bnav-journal', 'journal'],
+    ['bnav-statistik', 'statistik'],
+  ].forEach(([elId, targetPage]) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const isAct = page === targetPage;
+    el.classList.toggle('text-amber-500', isAct);
+    el.classList.toggle('font-bold', isAct);
+    el.classList.toggle('tf-text-muted', !isAct);
+  });
 
   await renderCurrentPage();
 };
